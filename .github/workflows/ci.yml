@@ -1,0 +1,100 @@
+# SPDX-License-Identifier: MPL-2.0
+# SPLFM CI: on every push and pull request, build the FM-1 package (.fwsc) with the pinned JieLi toolchain, run the
+# host-simulator tests (including the update path against the new package), and build the browser emulator.
+# The .fwsc, the app image and the emulator are uploaded as workflow artifacts so a build can be installed and tried
+# without a local toolchain. Releases (signed, attested) come from release.yml on a vX.Y tag.
+# Actions are pinned to commits (as fm1-base's own workflows), versions in the comments.
+name: ci
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  firmware:
+    name: FM-1 package + host tests
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1   # v7.0.1
+        with:
+          persist-credentials: false
+          submodules: recursive                 # base/ (fm1-base) and base/bsp/ (felucca-bsp)
+
+      - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d   # v10.4.0
+
+      - name: Fonts need Pillow with raqm (FriBiDi)
+        run: sudo apt-get install -y -qq libfribidi0
+
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9   # v6.1.0
+        with:
+          path: base/.toolchain/downloads
+          key: tools-${{ runner.os }}-${{ hashFiles('base/tools/toolchain.lock') }}
+
+      - name: Pinned JieLi toolchain, AC79 SDK files, Python (fm1-base's lock, hash-checked)
+        run: base/tools/setup_toolchain.sh --only jieli,ac79-sdk,python
+
+      - name: Build the FM-1 package
+        env:
+          PYTHON: ${{ github.workspace }}/base/.venv/bin/python
+        run: |
+          ./build.sh
+          ls -l app/build/splfm.fwsc app/build/splfm.bin
+          sha256sum app/build/splfm.fwsc | tee app/build/splfm.fwsc.sha256
+
+      - name: Host tests (simulator, update path)
+        env:
+          PYTHON: ${{ github.workspace }}/base/.venv/bin/python
+        run: sh tests/run_tests.sh
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9   # v7.0.2
+        with:
+          name: splfm-fwsc-${{ github.sha }}
+          path: |
+            app/build/splfm.fwsc
+            app/build/splfm.fwsc.sha256
+            app/build/splfm.bin
+            app/build/firmware.json
+          if-no-files-found: error
+
+  emulator:
+    name: Browser emulator
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1   # v7.0.1
+        with:
+          persist-credentials: false
+          submodules: recursive
+
+      - name: Fonts need Pillow with raqm (FriBiDi)
+        run: |
+          sudo apt-get install -y -qq libfribidi0
+          python3 -m pip install -q Pillow
+
+      - name: Emscripten 6.0.10 (emsdk at a fixed commit, as fm1-base's release builder)
+        run: |
+          git clone -q https://github.com/emscripten-core/emsdk.git "$RUNNER_TEMP/emsdk"
+          git -C "$RUNNER_TEMP/emsdk" checkout -q a2b92777574c2feda07994cd4f1079a3dfc151f8   # emsdk 6.0.10
+          "$RUNNER_TEMP/emsdk/emsdk" install 6.0.10
+          "$RUNNER_TEMP/emsdk/emsdk" activate 6.0.10
+
+      - name: Build the emulator
+        run: |
+          source "$RUNNER_TEMP/emsdk/emsdk_env.sh"
+          ./build.sh --web
+          ls app/build/emu
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9   # v7.0.2
+        with:
+          name: splfm-emulator-${{ github.sha }}
+          path: app/build/emu
+          if-no-files-found: error
