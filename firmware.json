@@ -1,0 +1,20 @@
+{
+  "schema": 1,
+  "id": "splfm",
+  "name": "SPLFM",
+  "author": "SPLNTR",
+  "license": "MPL-2.0",
+  "tagline": "SPLNTR Lab's wavetable + FM synth, on the FM-1",
+  "description": "SPLFM, the wavetable + FM synth from the SPLNTR Lab, as firmware for the M-VAVE FM-1. Pre-alpha: this build is the platform bring-up (keys, knobs, saving, MIDI); the SPLFM engine arrives next.",
+  "tags": ["synth"],
+  "install": "https://www.splntr-microtools.com/lab/fm1",
+  "site": "https://www.splntr-microtools.com/lab",
+  "source": "https://github.com/splntrAVdesigns/splfm-mini1",
+  "screenshot": "app/docs/img/screen-playing.png",
+  "hardware": {
+    "models": ["FM-1"],
+    "flash": ["856014", "B36014"],
+    "features": ["bluetooth-midi", "bluetooth-midi-devices", "usb-audio-in", "usb-audio-out", "velocity", "pressure", "screen-reader", "companion"]
+  },
+  "credits": "Built on fm1-base (Charles Vestal) and felucca-bsp (Leo Kuroshita), MPL-2.0."
+}

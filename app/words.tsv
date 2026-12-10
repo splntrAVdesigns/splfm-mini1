@@ -1,0 +1,6 @@
+# SPDX-License-Identifier: MPL-2.0
+# SPLFM's words for a screen reader (fm1-reader): the text on the screen <TAB> what to say.
+# url: https://www.splntr-microtools.com/lab/fm1/words/
+SPLFM	S P L F M
+K1 OCTAVE	knob 1, octave
+K2 WAVE	knob 2, wave
