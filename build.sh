@@ -8,14 +8,12 @@
 #   ./build.sh --host             the host simulator: app/build/host/splfm_host
 #   ./build.sh --web              the browser emulator: app/build/emu/
 #   ./build.sh --no-ble ...       without Bluetooth
-#   JIELI_TOOLCHAIN  JieLi Linux toolchain (default: base/.toolchain/jieli via base/tools/setup_toolchain.sh)
-#   AC79_SDK         JieLi AC79 SDK checkout (default: base/.toolchain/ac79-sdk)
+#   JIELI_TOOLCHAIN  JieLi Linux toolchain (unset: the pinned one base/tools/setup_toolchain.sh puts in base/.toolchain/)
+#   AC79_SDK         JieLi AC79 SDK files (unset: base/.toolchain/ac79-sdk, from the same script)
 #   PYTHON           a Python with Pillow (and libraqm, for the fonts)
 set -e
 cd "$(dirname "$0")"
 [ -f base/tools/build.py ] || { echo "build.sh: no fm1-base in base/ (git submodule update --init --recursive)"; exit 1; }
-[ -n "${JIELI_TOOLCHAIN:-}" ] || [ ! -d base/.toolchain/jieli ] || export JIELI_TOOLCHAIN="$PWD/base/.toolchain/jieli"
-[ -n "${AC79_SDK:-}" ] || [ ! -d base/.toolchain/ac79-sdk ] || export AC79_SDK="$PWD/base/.toolchain/ac79-sdk"
 PY="${PYTHON:-python3}"
 "$PY" -c 'import PIL' 2>/dev/null || { echo "build.sh: $PY has no Pillow (pip3 install Pillow)"; exit 1; }
 exec "$PY" base/tools/build.py app "$@"
