@@ -8,7 +8,10 @@
 //           Must stay within the floor below; its SNR is printed so a change that costs quality shows.
 // Math.random (the S&H LFO) is replaced by the core's xorshift32, reseeded per scenario, so both draw the same.
 //
-//   node tests/core/golden.mjs BUILD_DIR     (BUILD_DIR holds splfm_render_ref and splfm_render_dev: run_tests.sh)
+// And when a WebAssembly build is given (tools/build_wasm.sh: what the Lab page runs), it must render exactly what the
+// device build does, sample for sample.
+//
+//   node tests/core/golden.mjs BUILD_DIR [WASM]   (BUILD_DIR holds splfm_render_ref and splfm_render_dev: run_tests.sh)
 import fs from "node:fs";
 import path from "node:path";
 import { execFileSync } from "node:child_process";
@@ -17,6 +20,7 @@ import { DEFAULT_PATCH, ORDER, loadPresets } from "./gen_presets.mjs";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const bin = path.resolve(process.argv[2] || path.join(here, "../../build/core-tests"));
+const wasmPath = process.argv[3] ? path.resolve(process.argv[3]) : null;
 const SR = 44100;
 const BLOCK = 128;
 const FLOOR_REF = 100; // dB: the exact port
@@ -80,6 +84,43 @@ function renderC(exe, script) {
   return new Float32Array(buf.buffer, buf.byteOffset, buf.length / 4);
 }
 
+// the WebAssembly build, played as splfm_render.c plays the C core (a timed event splits its block)
+const wasm = wasmPath ? new WebAssembly.Module(fs.readFileSync(wasmPath)) : null;
+function renderWasm(script) {
+  const w = new WebAssembly.Instance(wasm, {}).exports;
+  if (w.init(SR) !== 0) throw new Error("wasm init failed");
+  const chunks = [];
+  let at = -1, pend = null;
+  const view = () => new Float32Array(w.memory.buffer, w.out(), BLOCK);
+  for (const line of script) {
+    const [cmd, a, b] = line.split(" ");
+    if (cmd === "p") w.set(ORDER.indexOf(a), Number(b));
+    else if (cmd === "at") at = Number(a);
+    else if ((cmd === "on" || cmd === "off") && at >= 0) pend = { cmd, n: Number(a), v: b === undefined ? 1 : Number(b), at };
+    else if (cmd === "on") w.note_on(Number(a), b === undefined ? 1 : Number(b));
+    else if (cmd === "off") w.note_off(Number(a));
+    else if (cmd === "all") w.all_off();
+    else if (cmd === "bend") w.bend(Number(a));
+    else if (cmd === "run") {
+      for (let i = 0; i < Number(a); i++) {
+        const out = new Float32Array(BLOCK);
+        w.begin();
+        if (pend) {
+          if (pend.at > 0) { w.render(pend.at); out.set(view().subarray(0, pend.at), 0); }
+          if (pend.cmd === "on") w.note_on(pend.n, pend.v); else w.note_off(pend.n);
+          w.render(BLOCK - pend.at); out.set(view().subarray(0, BLOCK - pend.at), pend.at);
+          pend = null; at = -1;
+        } else { w.render(BLOCK); out.set(view()); }
+        chunks.push(out);
+      }
+    }
+  }
+  const all = new Float32Array(chunks.length * BLOCK);
+  chunks.forEach((c, i) => all.set(c, i * BLOCK));
+  return all;
+}
+const identical = (a, b) => a.length === b.length && Buffer.compare(Buffer.from(a.buffer, a.byteOffset, a.byteLength), Buffer.from(b.buffer, b.byteOffset, b.byteLength)) === 0;
+
 function snr(ref, got) {
   if (ref.length !== got.length) return -Infinity;
   let sig = 0, err = 0;
@@ -132,10 +173,12 @@ const rows = [];
 for (const sc of scenarios) {
   const js = renderJs(sc.script);
   const ref = snr(js, renderC("splfm_render_ref", sc.script));
-  const dev = snr(js, renderC("splfm_render_dev", sc.script));
-  const ok = ref >= FLOOR_REF && dev >= FLOOR_DEV;
+  const devOut = renderC("splfm_render_dev", sc.script);
+  const dev = snr(js, devOut);
+  const same = wasm ? identical(devOut, renderWasm(sc.script)) : null;
+  const ok = ref >= FLOOR_REF && dev >= FLOOR_DEV && same !== false;
   if (!ok) fail++;
-  rows.push(`${ok ? "ok  " : "FAIL"} ${sc.name.padEnd(42)} ref ${fmt(ref)}   device ${fmt(dev)}`);
+  rows.push(`${ok ? "ok  " : "FAIL"} ${sc.name.padEnd(42)} ref ${fmt(ref)}   device ${fmt(dev)}${wasm ? `   wasm ${same ? "= device" : "DIFFERS"}` : ""}`);
 }
 function fmt(db) { return (db === Infinity ? "exact" : `${db.toFixed(1)} dB`).padStart(9); }
 console.log(rows.join("\n"));

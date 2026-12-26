@@ -11,6 +11,7 @@ node tests/core/gen_presets.mjs    # after changing ref/presets.ts: regenerate a
 | --- | --- |
 | `core_test.c` | The device build's unit tests. The wavetables are peak-normalised and have their guard samples. Parameters clamp to their ranges, and NaN or infinity never gets in. The ping-pong delay's echoes land at the right sample (L at T, R at 2T, L at 3T) and at the right weights (wet/dry, 20 % feedback each way). The drive stays under its make-up gain at any input. The limiter holds its ceiling and lets go in 120 ms. A 20,000-step fuzz (presets, out-of-range and non-finite values, notes, bends) puts out nothing non-finite. Renders are deterministic (the S&H LFO included). |
 | `golden.mjs` | The voice against the browser's. Every factory preset, plus timed (sample-accurate) notes, legato with retrig off, every LFO shape and destination, and parameter sweeps while playing. Each is played to `ref/splfm-processor.js` in Node and to two builds of the core. The results are below. |
+| `golden.mjs` + `splfm-core.wasm` | The WebAssembly build (`tools/build_wasm.sh`, what the Lab page runs) renders every scenario **bit for bit** what the device build does. |
 | `gen_presets.mjs --check` | `app/core/splfm_presets.c` is what `ref/presets.ts` says. |
 
 The golden test's two builds:

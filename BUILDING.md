@@ -8,6 +8,7 @@
 | `app/core/` | splfm-core, the SPLFM engine in portable C99 (no platform headers): the voice, the fx, the parameters and the presets. The FM-1, the emulator and (next) the Lab page run it |
 | `base/` | [fm1-base](https://github.com/charlesvestal/fm1-base), a git submodule **pinned** to a reviewed commit (with felucca-bsp in `base/bsp/`) |
 | `build.sh` | Builds the app with `base/tools/build.py` |
+| `web/`, `tools/build_wasm.sh` | splfm-core as WebAssembly for the SPLNTR Lab's `/lab` (clang `--target=wasm32`, no Emscripten): `tools/build_wasm.sh` writes `app/build/wasm/splfm-core.wasm` and its provenance `.json`, which go to splntr-web's `public/lab/` |
 | `tests/run_tests.sh` | Host-simulator tests, splfm-core's tests (`tests/core/`: unit tests, golden renders against the website's JS voice; needs Node), and the update path when a package is built |
 | `.github/workflows/ci.yml` | Every push / PR: builds `splfm.fwsc`, runs the tests, builds the browser emulator, uploads both as artifacts |
 | `.github/workflows/release.yml` | A `vX.Y` tag: signed, attested release through the shared FM-1 builder (`zvenson/fm1-build@v1`) |

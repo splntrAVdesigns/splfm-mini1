@@ -54,7 +54,9 @@ run core-build sh -c "$CC $CW -Wdouble-promotion -Iapp/core -Ibase/include -c ap
 run core-unit $C/core_test
 if command -v node >/dev/null 2>&1; then
     run core-presets node tests/core/gen_presets.mjs --check
-    run core-golden node tests/core/golden.mjs $C
+    WASM=""                                  # the Lab page's WebAssembly build, when clang can make it
+    if run core-wasm sh tools/build_wasm.sh $C/wasm; then WASM=$C/wasm/splfm-core.wasm; fi
+    run core-golden node tests/core/golden.mjs $C $WASM
     tail -16 $OUT/core-golden.log | sed 's/^/       /'
 elif [ -n "${CI:-}" ]; then
     echo "  FAIL core-golden (no node: the golden renders need it)"; FAIL=1
