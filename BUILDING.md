@@ -5,9 +5,10 @@
 | Path | What |
 | --- | --- |
 | `app/` | SPLFM itself: `app.c` / `app.h` (the app's side of fm1-base's contract), `fm1.toml` (build, identity, hub metadata), tests, manual, site page |
+| `app/core/` | splfm-core, the SPLFM engine in portable C99 (no platform headers): the voice, the fx, the parameters and the presets. The FM-1, the emulator and (next) the Lab page run it |
 | `base/` | [fm1-base](https://github.com/charlesvestal/fm1-base), a git submodule **pinned** to a reviewed commit (with felucca-bsp in `base/bsp/`) |
 | `build.sh` | Builds the app with `base/tools/build.py` |
-| `tests/run_tests.sh` | Host-simulator tests, and the update path when a package is built |
+| `tests/run_tests.sh` | Host-simulator tests, splfm-core's tests (`tests/core/`: unit tests, golden renders against the website's JS voice; needs Node), and the update path when a package is built |
 | `.github/workflows/ci.yml` | Every push / PR: builds `splfm.fwsc`, runs the tests, builds the browser emulator, uploads both as artifacts |
 | `.github/workflows/release.yml` | A `vX.Y` tag: signed, attested release through the shared FM-1 builder (`zvenson/fm1-build@v1`) |
 
@@ -31,7 +32,7 @@ Linux x86-64 runs JieLi's toolchain natively; macOS runs it in a container (Dock
 
     base/tools/setup_toolchain.sh --only jieli,ac79-sdk,python   # pinned, SHA-256 checked, into base/.toolchain
     PYTHON=base/.venv/bin/python ./build.sh                      # app/build/splfm.fwsc
-    PYTHON=base/.venv/bin/python sh tests/run_tests.sh           # simulator tests + update path
+    PYTHON=base/.venv/bin/python sh tests/run_tests.sh           # core + simulator tests + update path
 
 Without the JieLi toolchain you can still run the simulator and the emulator:
 

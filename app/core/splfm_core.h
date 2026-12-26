@@ -1,0 +1,136 @@
+/* SPDX-License-Identifier: MPL-2.0
+ * Copyright (C) 2026 SPLNTR (splntrAVdesigns) */
+/* splfm-core: the SPLFM synth engine in portable C99, shared by the FM-1 firmware (app/), the browser emulator and
+ * (Phase F2a, next PR) the SPLNTR Lab website's AudioWorklet through WebAssembly.
+ *
+ * This is a 1:1 port of SPLFM Mini as it runs on splntr-microtools.com/lab today:
+ *   voice  public/lab/splfm-processor.js (mono wavetable + 2-op phase-mod FM, TPT SVF low-pass, ADSR, LFO)
+ *   fx     src/lib/lab/splfm/engine.ts   (drive: WaveShaper tanh 2x oversampled, ping-pong delay, output gain)
+ * with the same parameters (src/lib/lab/splfm/params.ts, same ids in the same order as the share-URL) and the same
+ * per-128-frame control rate, so a patch sounds the same in both. Differences, all deliberate:
+ *   - wavetables are 512 samples int16 (the browser's: 1024 float32), so they fit the FM-1's buffer pool (98 KB);
+ *     tests/core/ measures the difference against the JS voice (it is below hearing: see tests/core/README.md);
+ *   - single-precision float throughout (the FM-1's FPU), fm1-base's fastmath.h in place of libm;
+ *   - the S&H LFO draws from a seeded xorshift32 (the browser: Math.random), so renders are repeatable;
+ *   - the drive is tanh computed per sample (the browser interpolates a 1024-point tanh curve) with a 2x
+ *     half-band oversampler of its own; the delay line is int16 with 4x headroom.
+ *
+ * No allocation, no globals, no platform headers: the caller owns the state and the buffers (on the FM-1 the big
+ * ones live in the PLAT_POOL RAM region). Not thread-safe: set parameters and notes between render calls (the FM-1
+ * app does it in the audio interrupt, from a queue). */
+#pragma once
+#include <stdint.h>
+
+#define SPLFM_BLOCK 128u                 /* the control rate: smoothing and pitch run once per 128 frames, as in the browser */
+
+/* SPLFM_REF: the reference build (tests/core): the browser's 1024-sample float tables, double state and libm, so
+ * it renders what the JS voice renders (to float rounding). The device and the emulator build without it. */
+#ifdef SPLFM_REF
+#define SPLFM_WT_SIZE 1024u
+#define SPLFM_WT_FLOAT 1
+typedef double splfm_real;
+typedef double splfm_phase_t;            /* [0, 1), as the JS */
+#else
+typedef float splfm_real;
+typedef uint32_t splfm_phase_t;          /* [0, 1) in 32 bits: wraps exactly, and a float accumulator would drift in
+                                          * pitch (its rounding at 0.5 is ~3e-6 of a high note's step) */
+#endif
+
+/* the wavetables: FRAMES frames morphing sine -> triangle -> saw, in MIPS band-limited levels */
+#ifndef SPLFM_WT_SIZE
+#define SPLFM_WT_SIZE 512u               /* samples per cycle (power of two) */
+#endif
+#define SPLFM_WT_FRAMES 32u
+#define SPLFM_WT_MIPS 3u
+#ifdef SPLFM_WT_FLOAT                    /* the reference build (tests): float tables */
+typedef float splfm_wt_t;
+#else
+typedef int16_t splfm_wt_t;
+#endif
+#define SPLFM_WT_LEN (SPLFM_WT_MIPS * SPLFM_WT_FRAMES * (SPLFM_WT_SIZE + 1u))   /* elements (each frame has a guard sample) */
+
+/* the delay line: up to SPLFM_DELAY_MAX_S seconds, int16 (4x headroom), one per channel */
+#define SPLFM_DELAY_MAX_S 0.5f
+#define SPLFM_DELAY_LEN(sr) ((uint32_t)(sr) / 2u + 4u)   /* sr an integer (a constant expression: an array's size) */
+
+/* the parameters: the website's ids, in its order (params.ts PARAMS, the share-URL's order) */
+enum {
+    SPLFM_WT_POS, SPLFM_SEMI, SPLFM_FINE, SPLFM_LEVEL, SPLFM_OCTAVE, SPLFM_RETRIG,
+    SPLFM_RATIO, SPLFM_FM_AMOUNT, SPLFM_FM_FEEDBACK, SPLFM_OP_ENV,
+    SPLFM_ATTACK, SPLFM_DECAY, SPLFM_SUSTAIN, SPLFM_RELEASE,
+    SPLFM_LFO_RATE, SPLFM_LFO_AMOUNT, SPLFM_LFO_DEST, SPLFM_LFO_SHAPE,
+    SPLFM_CUTOFF, SPLFM_RES, SPLFM_DRIVE, SPLFM_MIX, SPLFM_DELAY_TIME, SPLFM_FEEDBACK,
+    SPLFM_NPARAM
+};
+
+typedef struct {
+    const char *id;                      /* the website's id ("wtPos") */
+    float min, max, def;
+    float step;                          /* 0: continuous */
+} splfm_param_t;
+extern const splfm_param_t SPLFM_PARAMS[SPLFM_NPARAM];
+
+typedef struct {
+    const char *name;
+    float v[SPLFM_NPARAM];
+} splfm_patch_t;
+#define SPLFM_NPRESETS 10u
+extern const splfm_patch_t SPLFM_PRESETS[SPLFM_NPRESETS];   /* presets.ts, in its order ("Init" first) */
+
+#define SPLFM_MAX_HELD 32u               /* held notes remembered for last-note priority */
+
+typedef struct {
+    float sr;
+    const splfm_wt_t *wt;                /* SPLFM_WT_LEN elements, filled by splfm_tables() */
+    /* parameters: as set, and the smoothed copies of the continuous ones */
+    float p[SPLFM_NPARAM];
+    splfm_real s_wt, s_fine, s_level, s_fm, s_fb, s_openv, s_lfoamt, s_cutoff, s_res;
+    /* the voice */
+    int32_t held[SPLFM_MAX_HELD];
+    uint32_t nheld;
+    int32_t note;
+    float vel, bend;
+    splfm_real freq, mod_prev;
+    splfm_phase_t phase, mod_phase, lfo_phase;   /* the oscillators' phases, in cycles */
+    int32_t stage;                       /* 0 idle, 1 attack, 2 decay/sustain, 3 release */
+    splfm_real env, mod_env, sh, ic1, ic2;
+    uint32_t rng;
+    /* the fx: drive, ping-pong delay, output */
+    float drive_k, drive_norm;           /* tanh(k x) / tanh(k), k = 1 + 24 drive */
+    float g_drive, g_dry, g_wet, g_fb, d_time;   /* smoothed (the browser's setTargetAtTime) */
+    float up_z[16], dn_z[32];            /* the 2x oversampler's histories */
+    uint32_t up_i, dn_i;
+    int16_t *dl, *dr;
+    uint32_t dlen, dpos;
+    float out_gain;
+    /* the device's safety limiter (splfm_limit) */
+    float lim_g;
+} splfm_t;
+
+/* fill the wavetables (once, at boot: about 1 M multiply-adds). scratch: SPLFM_TABLES_SCRATCH floats of working
+ * room, for the call only (the FM-1 lends it the delay lines, before splfm_init) */
+#define SPLFM_TABLES_SCRATCH (2u * SPLFM_WT_SIZE)
+void splfm_tables(splfm_wt_t *wt, float *scratch);
+
+/* reset to the Init patch. wt: the filled tables; dl, dr: SPLFM_DELAY_LEN(sr) int16 each (zeroed here) */
+void splfm_init(splfm_t *s, float sr, const splfm_wt_t *wt, int16_t *dl, int16_t *dr);
+
+void splfm_set(splfm_t *s, uint32_t id, float v);        /* clamped to the parameter's range; non-finite: ignored */
+void splfm_patch(splfm_t *s, const float v[SPLFM_NPARAM]);
+void splfm_note_on(splfm_t *s, int32_t note, float vel); /* vel 0..1 */
+void splfm_note_off(splfm_t *s, int32_t note);
+void splfm_all_off(splfm_t *s);
+void splfm_bend(splfm_t *s, float semitones);
+
+/* the browser's two halves, for a host that splits blocks at timed events (the website's worklet):
+ * once per SPLFM_BLOCK frames call splfm_voice_begin, then splfm_voice_render for each span of it (notes between
+ * spans), then splfm_fx over the whole block */
+void splfm_voice_begin(splfm_t *s);
+void splfm_voice_render(splfm_t *s, float *mono, uint32_t n);
+void splfm_fx(splfm_t *s, const float *mono, float *l, float *r, uint32_t n);
+
+/* all of it: n frames of stereo, in SPLFM_BLOCK pieces (n a multiple of SPLFM_BLOCK keeps the browser's control rate) */
+void splfm_process(splfm_t *s, float *l, float *r, uint32_t n);
+
+/* the FM-1's safety limiter: a peak limiter at ceiling (instant attack, 120 ms release), never above full scale */
+void splfm_limit(splfm_t *s, float *l, float *r, uint32_t n, float ceiling);
