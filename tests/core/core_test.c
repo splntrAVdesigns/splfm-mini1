@@ -17,7 +17,7 @@ static int fails, checks;
 
 #define CHECK(c, ...) do { checks++; if (!(c)) { fails++; printf("FAIL %s:%d: ", __FILE__, __LINE__); printf(__VA_ARGS__); printf("\n"); } } while (0)
 
-static int finite(float x) { union { float f; uint32_t u; } b; b.f = x; return (b.u & 0x7F800000u) != 0x7F800000u; }
+static int is_finite(float x) { union { float f; uint32_t u; } b; b.f = x; return (b.u & 0x7F800000u) != 0x7F800000u; }
 static uint32_t lcg = 12345u;
 static float frand(void) { lcg = lcg * 1664525u + 1013904223u; return (float)(lcg >> 8) / 16777216.0f; }
 static float nan_f(void) { union { float f; uint32_t u; } b; b.u = 0x7FC00000u; return b.f; }
@@ -172,7 +172,7 @@ static void test_fuzz(void)
             splfm_bend(&s, frand() < 0.1f ? inf_f() : frand() * 48.0f - 24.0f);
         splfm_process(&s, l, r, SPLFM_BLOCK * (1u + (uint32_t)(frand() * 7.0f)));
         for (i = 0; i < SPLFM_BLOCK; i++) {
-            if (!finite(l[i]) || !finite(r[i]))
+            if (!is_finite(l[i]) || !is_finite(r[i]))
                 bad++;
             else
                 pk = fm_maxf(pk, fm_maxf(fm_fabsf(l[i]), fm_fabsf(r[i])));
@@ -196,6 +196,35 @@ static void test_determinism(void)
     CHECK(!memcmp(a, b, sizeof a), "two renders differ");
 }
 
+/* a long tail never leaves a denormal in the state (they cost ~100x on x86 and in WebAssembly) */
+static int normal_or_zero(float x)
+{
+    union { float f; uint32_t u; } b;
+    b.f = x;
+    return (b.u & 0x7F800000u) != 0u || (b.u & 0x7FFFFFu) == 0u;
+}
+static void test_denormals(void)
+{
+    static float l[SPLFM_BLOCK], r[SPLFM_BLOCK];
+    uint32_t p, i, k, bad = 0;
+    for (p = 0; p < SPLFM_NPRESETS; p++) {
+        fresh();
+        splfm_patch(&s, SPLFM_PRESETS[p].v);
+        splfm_note_on(&s, 60, 1.0f);
+        for (i = 0; i < 44100u * 20u / SPLFM_BLOCK; i++) {   /* 20 s held: a sustain of 0 decays all the way */
+            if (i == 44100u * 10u / SPLFM_BLOCK)
+                splfm_note_off(&s, 60);
+            splfm_process(&s, l, r, SPLFM_BLOCK);
+            for (k = 0; k < SPLFM_BLOCK; k++)
+                bad += !normal_or_zero(l[k]) || !normal_or_zero(r[k]);
+            bad += !normal_or_zero(s.env) + !normal_or_zero(s.mod_env) + !normal_or_zero(s.ic1) + !normal_or_zero(s.ic2);
+            for (k = 0; k < 16u; k++)
+                bad += !normal_or_zero(s.up_z[k]) + !normal_or_zero(s.dn_z[k]) + !normal_or_zero(s.dn_z[k + 16u]);
+        }
+        CHECK(bad == 0, "preset %s: %u denormals in its tail", SPLFM_PRESETS[p].name, bad);
+    }
+}
+
 int main(void)
 {
     splfm_tables(wt, pool.scratch);
@@ -206,6 +235,7 @@ int main(void)
     test_limit();
     test_fuzz();
     test_determinism();
+    test_denormals();
     printf("core: %d/%d checks passed\n", checks - fails, checks);
     return fails ? 1 : 0;
 }

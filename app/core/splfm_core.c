@@ -77,6 +77,11 @@ static int bad(real x)
     return (b.u & 0x7F800000u) == 0x7F800000u;
 }
 
+/* a decaying value (an envelope's tail, a filter's state with no input) heads for the denormals, which cost ~100x a
+ * normal operation on x86 and in WebAssembly, and on the FM-1's FPU nobody has measured: it goes to 0 below 1e-20,
+ * ~400 dB under the signal */
+#define FLUSH(x) do { if ((x) < K(1e-20) && (x) > -K(1e-20)) (x) = 0; } while (0)
+
 static int32_t iround(float v) { return (int32_t)(v < 0.0f ? v - 0.5f : v + 0.5f); }   /* JS Math.round, near enough for 0..9 */
 static float clampf(float x, float lo, float hi) { return x < lo ? lo : x > hi ? hi : x; }
 
@@ -401,6 +406,8 @@ void splfm_voice_render(splfm_t *s, float *out, uint32_t n)   /* render(): one s
             }
         }
         s->mod_env *= s->stage == 3 ? rel_coef : mod_decay_coef;
+        FLUSH(s->env);
+        FLUSH(s->mod_env);
 
         /* the modulator: a sine with self-feedback */
         mod = R_SIN(2 * R_PI * PH(s->mod_phase) + fb * s->mod_prev);
@@ -428,6 +435,8 @@ void splfm_voice_render(splfm_t *s, float *out, uint32_t n)   /* render(): one s
         v2 = s->ic2 + a2 * s->ic1 + a3 * v3;
         s->ic1 = 2 * v1 - s->ic1;
         s->ic2 = 2 * v2 - s->ic2;
+        FLUSH(s->ic1);
+        FLUSH(s->ic2);
         out[i] = (float)v2;
 
         ph_step(&s->phase, inc);
@@ -522,7 +531,9 @@ void splfm_fx(splfm_t *s, const float *mono, float *l, float *r, uint32_t n)
         glide(&s->g_wet, t_wet, cg);
         glide(&s->g_fb, t_fb, cg);
         glide(&s->d_time, t_dt, ct);
-        x = drive(s, mono[i]) * s->g_drive;
+        x = mono[i];
+        FLUSH(x);
+        x = drive(s, x) * s->g_drive;
         /* the ping-pong: send -> L; L -> fb -> R; R -> fb -> L */
         yl = dl_read(s->dl, s->dlen, s->dpos, s->d_time);
         yr = dl_read(s->dr, s->dlen, s->dpos, s->d_time);

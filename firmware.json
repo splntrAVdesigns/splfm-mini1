@@ -5,7 +5,7 @@
   "author": "SPLNTR",
   "license": "MPL-2.0",
   "tagline": "SPLNTR Lab's wavetable + FM synth, on the FM-1",
-  "description": "SPLFM, the wavetable + FM synth from the SPLNTR Lab, as firmware for the M-VAVE FM-1. Pre-alpha: this build is the platform bring-up (keys, knobs, saving, MIDI); the SPLFM engine arrives next.",
+  "description": "SPLFM, the wavetable + FM synth from the SPLNTR Lab, as firmware for the M-VAVE FM-1. Pre-alpha: the SPLFM Mini engine and its ten presets, from the keys and MIDI; the FM-1's own controls for it come next.",
   "tags": ["synth"],
   "install": "https://www.splntr-microtools.com/lab/fm1",
   "site": "https://www.splntr-microtools.com/lab",
