@@ -615,6 +615,134 @@ static void test_filter(void)
     }
 }
 
+/* the MOD ENV and the mod matrix */
+static double hi_lo(const float *x)       /* a 2048-sample window's brightness: highs over lows (Hann: no leakage) */
+{
+    static float w[2048];
+    uint32_t i;
+    for (i = 0; i < 2048u; i++)
+        w[i] = x[i] * (float)(0.5 - 0.5 * cos(2 * 3.14159265358979 * i / 2048));
+    return band_sum(w, 2048, 1500, 4000) / (band_sum(w, 2048, 100, 250) + 1e-12);
+}
+static uint32_t crossings(const float *x, uint32_t n)
+{
+    uint32_t i, c = 0;
+    for (i = 1; i < n; i++)
+        c += (x[i - 1] < 0) != (x[i] < 0);
+    return c;
+}
+static void saw_patch(float cutoff)
+{
+    fresh();
+    splfm_set(&s, SPLFM_WT_POS, 1);
+    splfm_set(&s, SPLFM_FM_AMOUNT, 0);
+    splfm_set(&s, SPLFM_LFO_AMOUNT, 0);
+    splfm_set(&s, SPLFM_RES, 0);
+    splfm_set(&s, SPLFM_CUTOFF, cutoff);
+    splfm_set(&s, SPLFM_SUSTAIN, 1);
+}
+static void test_mod(void)
+{
+    static float x[44100], y[44100];
+    uint32_t i, k;
+    double early, late;
+
+    /* MOD ENV -> CUTOFF: the pluck opens the filter, then closes it */
+    saw_patch(250);
+    splfm_set(&s, SPLFM_MENV_DEST, SPLFM_MT_CUTOFF);
+    splfm_set(&s, SPLFM_MENV_AMT, 1);
+    splfm_set(&s, SPLFM_MENV_DECAY, 0.15f);
+    splfm_set(&s, SPLFM_MENV_SUSTAIN, 0);
+    splfm_note_on(&s, 60, 1);
+    render_mono(x, 22016);
+    early = hi_lo(x + 512), late = hi_lo(x + 17000);
+    CHECK(early > 20 * late, "MOD ENV -> CUTOFF: early %g, late %g", early, late);
+
+    /* released with the note: sustain full, a short release */
+    saw_patch(250);
+    splfm_set(&s, SPLFM_MENV_AMT, 1);
+    splfm_set(&s, SPLFM_MENV_SUSTAIN, 1);
+    splfm_set(&s, SPLFM_MENV_RELEASE, 0.03f);
+    splfm_set(&s, SPLFM_RELEASE, 1);
+    splfm_note_on(&s, 60, 1);
+    render_mono(x, 8192);
+    early = hi_lo(x + 6000);
+    splfm_note_off(&s, 60);
+    render_mono(x, 8192);
+    late = hi_lo(x + 6000);
+    CHECK(early > 20 * late, "MOD ENV release: held %g, released %g", early, late);
+
+    /* the matrix: LFO -> PITCH, 12 semitones up and down */
+    saw_patch(12000);
+    splfm_set(&s, SPLFM_LFO_RATE, 1);
+    splfm_set(&s, SPLFM_MOD_SRC(3), 2);
+    splfm_set(&s, SPLFM_MOD_DEST(3), SPLFM_MT_PITCH);
+    splfm_set(&s, SPLFM_MOD_AMT(3), 0.5f);
+    splfm_note_on(&s, 60, 1);
+    render_mono(x, 44032);
+    {
+        uint32_t up = crossings(x + 11025 - 2048, 4096), dn = crossings(x + 33075 - 2048, 4096);
+        CHECK(up > 3 * dn && up < 5 * dn, "LFO -> PITCH: %u crossings at the top, %u at the bottom", up, dn);
+    }
+
+    /* a source of OFF, or an amount of 0, is no route: the same to the bit */
+    for (k = 0; k < 2; k++) {
+        saw_patch(2000);
+        splfm_set(&s, SPLFM_VOICES, 1);
+        splfm_set(&s, SPLFM_UNISON, 3);
+        if (k) {
+            splfm_set(&s, SPLFM_MOD_SRC(0), 0);
+            splfm_set(&s, SPLFM_MOD_DEST(0), SPLFM_MT_PITCH);
+            splfm_set(&s, SPLFM_MOD_AMT(0), 1);
+            splfm_set(&s, SPLFM_MOD_SRC(1), 2);
+            splfm_set(&s, SPLFM_MOD_AMT(1), 0);
+            splfm_set(&s, SPLFM_MENV_AMT, 0);
+        }
+        splfm_note_on(&s, 60, 1);
+        splfm_note_on(&s, 64, 1);
+        render_mono(k ? y : x, 8192);
+    }
+    for (i = 0; i < 8192u && x[i] == y[i]; i++)
+        ;
+    CHECK(i == 8192u, "unused routes change the sound (sample %u)", i);
+
+    /* everything at once: every target from both sources at full, POLY 4 x 4: bounded, and quiet again after */
+    saw_patch(3000);
+    splfm_set(&s, SPLFM_VOICES, 1);
+    splfm_set(&s, SPLFM_UNISON, 4);
+    splfm_set(&s, SPLFM_WARP, 2);
+    splfm_set(&s, SPLFM_SUB_LEVEL, 0.5f);
+    splfm_set(&s, SPLFM_NOISE_LEVEL, 0.3f);
+    splfm_set(&s, SPLFM_LFO_RATE, 7);
+    splfm_set(&s, SPLFM_LFO_SHAPE, 3);
+    splfm_set(&s, SPLFM_MENV_AMT, -1);
+    for (k = 0; k < SPLFM_MOD_SLOTS; k++) {
+        splfm_set(&s, SPLFM_MOD_SRC(k), (float)(1 + k % 2));
+        splfm_set(&s, SPLFM_MOD_DEST(k), (float)((k * 3 + 1) % SPLFM_NMT));
+        splfm_set(&s, SPLFM_MOD_AMT(k), k % 3 ? 1.0f : -1.0f);
+    }
+    for (k = 0; k < 4; k++)
+        splfm_note_on(&s, 48 + 7 * (int32_t)k, 1);
+    {
+        float peak = 0, tail = 0;
+        for (k = 0; k < 40; k++) {
+            uint32_t j;
+            splfm_set(&s, SPLFM_MOD_DEST(k % SPLFM_MOD_SLOTS), (float)(k % SPLFM_NMT));
+            if (k == 20)
+                splfm_all_off(&s);
+            render_mono(x, 4096);
+            for (j = 0; j < 4096u; j++) {
+                CHECK(is_finite(x[j]), "every route: sample %u of %u is %g", j, k, x[j]);
+                if (fabsf(x[j]) > (k < 30 ? peak : tail)) {
+                    if (k < 30) peak = fabsf(x[j]); else tail = fabsf(x[j]);
+                }
+            }
+        }
+        CHECK(peak < 4.0f, "every route: peak %g", peak);
+        CHECK(tail < 1e-3f, "every route: still sounding after all off (%g)", tail);
+    }
+}
+
 int main(void)
 {
     splfm_tables(wt, pool.scratch);
@@ -631,6 +759,7 @@ int main(void)
     test_sub_noise();
     test_bank();
     test_filter();
+    test_mod();
     printf("core: %d/%d checks passed\n", checks - fails, checks);
     return fails ? 1 : 0;
 }

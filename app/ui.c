@@ -9,7 +9,7 @@
 static int32_t iround(float v) { return (int32_t)(v < 0.0f ? v - 0.5f : v + 0.5f); }
 
 /* ------------------------------------------------------------------ pages --- */
-enum { PG_PLAY, PG_OSC, PG_FM, PG_ENV, PG_LFO, PG_FX, PG_VOICE, PG_SUB, PG_FILTER, PG_N };
+enum { PG_PLAY, PG_OSC, PG_FM, PG_ENV, PG_LFO, PG_FX, PG_VOICE, PG_SUB, PG_FILTER, PG_MENV, PG_MATRIX, PG_N };
 typedef struct {
     const char *tab, *title;
     int8_t knob[4];                      /* K1-K4: SPLFM_* ids, -1 free */
@@ -25,20 +25,45 @@ static const page_t PAGES[PG_N] = {
     {"VOICE", "VOICES  UNISON", {SPLFM_UNISON, SPLFM_DETUNE, SPLFM_SPREAD, SPLFM_WARP_AMT}, {SPLFM_VOICES, SPLFM_OCTAVE}},
     {"SUB", "SUB OSC  NOISE", {SPLFM_SUB_LEVEL, SPLFM_NOISE_LEVEL, SPLFM_NOISE_COLOR, SPLFM_NOISE_TRACK}, {SPLFM_SUB_OCT, SPLFM_SUB_SHAPE}},
     {"FILTER", "FILTER", {SPLFM_CUTOFF, SPLFM_RES, SPLFM_FILTER_DRIVE, SPLFM_KEY_TRACK}, {SPLFM_FILTER_TYPE, -1}},
+    {"MOD ENV", "MOD ENVELOPE  ADSR", {SPLFM_MENV_ATTACK, SPLFM_MENV_DECAY, SPLFM_MENV_SUSTAIN, SPLFM_MENV_RELEASE},
+     {SPLFM_MENV_DEST, SPLFM_MENV_AMT}},
+    {"MATRIX", "MOD MATRIX", {-1, -1, -1, -1}, {-1, -1}},   /* (its knobs are the slot's: page_of) */
 };
 /* the button that opens each page (pressed again, or HOME: the Play view). VOICE and SUB are OSC's second and
  * third pages: EDIT goes OSC -> VOICE -> SUB -> the Play view */
-static const uint8_t PAGE_BTN[PG_N] = {B_HOME, B_EDIT, B_SEL, B_ENV, B_LFO, B_FX, 0xFFu, 0xFFu, 0xFFu};   /* (FILTER: FX's second) */
+static const uint8_t PAGE_BTN[PG_N] = {B_HOME, B_EDIT, B_SEL, B_ENV, B_LFO, B_FX, 0xFFu, 0xFFu, 0xFFu, 0xFFu, 0xFFu};
+/* the second (and third) pages: FILTER is FX's, MOD ENV is ENV's, MATRIX is LFO's, VOICE and SUB are EDIT's. Each
+ * shows in its first page's tab */
+static uint32_t page_parent(uint32_t pgi)
+{
+    switch (pgi) {
+    case PG_VOICE: case PG_SUB: return PG_OSC;
+    case PG_FILTER: return PG_FX;
+    case PG_MENV: return PG_ENV;
+    case PG_MATRIX: return PG_LFO;
+    default: return pgi;
+    }
+}
 
 /* the parameters as the Lab names and shows them (params.ts) */
 static const char *const P_LABEL[SPLFM_NPARAM] = {
     "WT POS", "SEMI", "FINE", "LEVEL", "OCT", "RETRIG", "RATIO", "AMOUNT", "FEEDBK", "OP ENV",
     "ATTACK", "DECAY", "SUSTAIN", "RELEASE", "RATE", "AMOUNT", "DEST", "SHAPE",
     "CUTOFF", "RES", "DRIVE", "DLY MIX", "TIME", "FEEDBK", "MODE", "UNISON", "DETUNE", "SPREAD",
-    "SUB", "OCT", "WAVE", "NOISE", "COLOR", "KEY TRK", "TABLE", "WARP", "WARP", "TYPE", "DRIVE", "KEY TRK"};
+    "SUB", "OCT", "WAVE", "NOISE", "COLOR", "KEY TRK", "TABLE", "WARP", "WARP", "TYPE", "DRIVE", "KEY TRK",
+    "ATTACK", "DECAY", "SUSTAIN", "RELEASE", "TO", "AMT",
+    "SOURCE", "TARGET", "AMOUNT",
+    "SOURCE", "TARGET", "AMOUNT",
+    "SOURCE", "TARGET", "AMOUNT",
+    "SOURCE", "TARGET", "AMOUNT",
+    "SOURCE", "TARGET", "AMOUNT",
+    "SOURCE", "TARGET", "AMOUNT",
+    "SOURCE", "TARGET", "AMOUNT",
+    "SOURCE", "TARGET", "AMOUNT",};
 static uint32_t p_exp(uint32_t id)       /* knob travel is logarithmic (times, frequencies) */
 {
-    return id == SPLFM_ATTACK || id == SPLFM_DECAY || id == SPLFM_RELEASE || id == SPLFM_LFO_RATE || id == SPLFM_CUTOFF;
+    return id == SPLFM_ATTACK || id == SPLFM_DECAY || id == SPLFM_RELEASE || id == SPLFM_LFO_RATE || id == SPLFM_CUTOFF ||
+           id == SPLFM_MENV_ATTACK || id == SPLFM_MENV_DECAY || id == SPLFM_MENV_RELEASE;
 }
 
 /* ---------------------------------------------------------------- palettes --- */
@@ -106,7 +131,20 @@ static struct {
     float scope_gain;
     uint32_t live_at;                    /* the last redraw of a moving display */
     uint32_t intro, intro_t0;            /* the intro plays (1), since when */
-} pg = {PG_PLAY, PG_OSC, 0, 0, {0}, -1, 0, {{0}}, {0}, 8.0f, 0, 0, 0};
+    uint32_t slot;                       /* MATRIX: the slot on the knobs (SELECT) */
+} pg = {PG_PLAY, PG_OSC, 0, 0, {0}, -1, 0, {{0}}, {0}, 8.0f, 0, 0, 0, 0};
+
+/* a page's knobs and switches: MATRIX's are its slot's */
+static page_t page_of(uint32_t pgi)
+{
+    page_t p = PAGES[pgi];
+    if (pgi == PG_MATRIX) {
+        p.knob[0] = (int8_t)SPLFM_MOD_SRC(pg.slot);
+        p.knob[1] = (int8_t)SPLFM_MOD_DEST(pg.slot);
+        p.knob[2] = (int8_t)SPLFM_MOD_AMT(pg.slot);
+    }
+    return p;
+}
 
 static void patch_from_preset(void)
 {
@@ -186,6 +224,14 @@ static void p_text(uint32_t id, float v, char *b)   /* params.ts fmt(), in the F
         return;
     }
     case SPLFM_SUB_OCT: text_cat(b, r <= -2 ? "-2 OCT" : "-1 OCT"); return;
+    case SPLFM_MENV_AMT:
+        if (v > 0.0f) text_cat(b, "+");
+        else if (v < 0.0f) text_cat(b, "-");
+        int_text((int32_t)(fm_fabsf(v) * 100.0f + 0.5f), t);
+        text_cat(b, t);
+        text_cat(b, "%");
+        return;
+    case SPLFM_MENV_DEST: text_cat(b, SPLFM_MT_NAMES[clamp(r, 0, (int32_t)SPLFM_NMT - 1)]); return;
     case SPLFM_SUB_SHAPE: text_cat(b, r ? "SQR" : "SINE"); return;
     case SPLFM_UNISON:
         int_text(r, t);
@@ -204,6 +250,7 @@ static void p_text(uint32_t id, float v, char *b)   /* params.ts fmt(), in the F
         text_cat(b, " CT");
         return;
     case SPLFM_ATTACK: case SPLFM_DECAY: case SPLFM_RELEASE:
+    case SPLFM_MENV_ATTACK: case SPLFM_MENV_DECAY: case SPLFM_MENV_RELEASE:
         if (v < 1.0f) {
             int_text((int32_t)(v * 1000.0f + 0.5f), t);
             text_cat(b, t);
@@ -230,7 +277,17 @@ static void p_text(uint32_t id, float v, char *b)   /* params.ts fmt(), in the F
             text_cat(b, " HZ");
         }
         return;
-    default:                             /* the 0..1 ones */
+    default:
+        if (id >= SPLFM_MOD_BASE) {      /* the matrix's: as the MOD ENV's route */
+            uint32_t f = (id - SPLFM_MOD_BASE) % 3u;
+            if (f == 0u) {
+                text_cat(b, SPLFM_MSRC_NAMES[clamp(r, 0, (int32_t)SPLFM_NMSRC - 1)]);
+                return;
+            }
+            p_text(f == 1u ? SPLFM_MENV_DEST : SPLFM_MENV_AMT, v, b);
+            return;
+        }
+        /* the 0..1 ones */
         int_text((int32_t)(v * 100.0f + 0.5f), t);
         text_cat(b, t);
         text_cat(b, "%");
@@ -415,10 +472,9 @@ static void draw_header(uint32_t now)
     } else {
         uint32_t i;
         int32_t x = 6;
-        for (i = PG_OSC; i < PG_VOICE; i++) {   /* (VOICE and SUB take OSC's tab: all three are EDIT's) */
-            int edit = pg.page == PG_VOICE || pg.page == PG_SUB, fx2 = pg.page == PG_FILTER;
-            int on = i == pg.page || (i == PG_OSC && edit) || (i == PG_FX && fx2);
-            const char *tab = (i == PG_OSC && edit) || (i == PG_FX && fx2) ? PAGES[pg.page].tab : PAGES[i].tab;
+        for (i = PG_OSC; i < PG_VOICE; i++) {
+            int on = i == page_parent(pg.page);
+            const char *tab = on ? PAGES[pg.page].tab : PAGES[i].tab;   /* (a second page in its first's tab) */
             int32_t w = text_w(&FONT_XS, tab) + 8;
             if (on)
                 cv_rect(x, 3, w, 14, C_CYAN);
@@ -496,10 +552,9 @@ static void disp_fm(void)
     ui_wave(ys, 200, DX + 12, 12, -1);
 }
 
-static void disp_env(void)
+static void env_curve(float a, float d, float s, float r, int flip)   /* an ADSR, flipped for a negative amount */
 {
     static int16_t ys[200];
-    float a = pg.p[SPLFM_ATTACK], d = pg.p[SPLFM_DECAY], s = pg.p[SPLFM_SUSTAIN], r = pg.p[SPLFM_RELEASE];
     float hold = 0.6f, tot = a + d + hold + r, top = (float)(DY + 20), base = (float)(DY + 88), h = base - top;
     int32_t i;
     for (i = 0; i < 200; i++) {
@@ -512,7 +567,7 @@ static void disp_env(void)
             v = s + (1.0f - s) * fm_expf(-4.0f);
         else
             v = (s + (1.0f - s) * fm_expf(-4.0f)) * fm_expf(-4.0f * (t - a - d - hold) / r);
-        ys[i] = (int16_t)(base - v * h);
+        ys[i] = (int16_t)(flip ? top + v * h : base - v * h);
     }
     for (i = 0; i < 3; i++) {            /* the stages' edges */
         float te = i == 0 ? a : i == 1 ? a + d : a + d + hold;
@@ -520,7 +575,61 @@ static void disp_env(void)
         for (y = (int32_t)top; y < (int32_t)base; y += 3)
             cv_pset(x, y, C_TRACK);
     }
-    ui_wave(ys, 200, DX + 12, 12, (int32_t)base);
+    ui_wave(ys, 200, DX + 12, 12, (int32_t)(flip ? top : base));
+}
+static void disp_env(void)
+{
+    env_curve(pg.p[SPLFM_ATTACK], pg.p[SPLFM_DECAY], pg.p[SPLFM_SUSTAIN], pg.p[SPLFM_RELEASE], 0);
+}
+/* MOD ENV: its curve (upside down for a negative amount), and where it goes */
+static void disp_menv(void)
+{
+    float amt = pg.p[SPLFM_MENV_AMT];
+    char t[32], v[12];
+    env_curve(pg.p[SPLFM_MENV_ATTACK], pg.p[SPLFM_MENV_DECAY], pg.p[SPLFM_MENV_SUSTAIN], pg.p[SPLFM_MENV_RELEASE],
+              amt < 0.0f);
+    t[0] = 0;
+    if (amt == 0.0f) {
+        text_cat(t, "OFF: TURN ALGO");
+    } else {
+        text_cat(t, "> ");
+        p_text(SPLFM_MENV_DEST, pg.p[SPLFM_MENV_DEST], v);
+        text_cat(t, v);
+        text_cat(t, " ");
+        p_text(SPLFM_MENV_AMT, amt, v);
+        text_cat(t, v);
+    }
+    cv_text(DX + VW - 8 - text_w(&FONT_XS, t), amt < 0.0f ? DY + 78 : DY + 19, &FONT_XS, t, amt == 0.0f ? C_LBL2 : C_CYAN);
+}
+/* MATRIX: the 8 slots, 2 x 4: source > target, and the amount as a bar from the middle (the slot on the knobs framed) */
+static void disp_matrix(void)
+{
+    static const char *const SRC[SPLFM_NMSRC] = {"--", "ENV", "LFO"};
+    uint32_t k;
+    for (k = 0; k < SPLFM_MOD_SLOTS; k++) {
+        int32_t x = DX + 4 + (int32_t)(k / 4u) * 110, y = DY + 18 + (int32_t)(k % 4u) * 20, cx = x + 53, bw;
+        int32_t src = clamp(iround(pg.p[SPLFM_MOD_SRC(k)]), 0, (int32_t)SPLFM_NMSRC - 1);
+        float amt = pg.p[SPLFM_MOD_AMT(k)];
+        int on = src > 0 && amt != 0.0f;
+        char t[24], n[4];
+        if (k == pg.slot)
+            frame_rect(x, y, 106, 19, C_LITBG, C_CYAN);
+        n[0] = (char)('1' + k), n[1] = 0;
+        cv_text(x + 3, y + 1, &FONT_XS, n, k == pg.slot ? C_CYAN : C_LBL2);
+        t[0] = 0;
+        text_cat(t, SRC[src]);
+        if (src > 0) {
+            text_cat(t, ">");
+            text_cat(t, SPLFM_MT_NAMES[clamp(iround(pg.p[SPLFM_MOD_DEST(k)]), 0, (int32_t)SPLFM_NMT - 1)]);
+        }
+        cv_text(x + 14, y + 1, &FONT_XS, t, on ? C_TXT : C_LBL2);
+        cv_rect(x + 14, y + 16, 88, 1, C_TRACK);   /* the amount: -100 % at the left, +100 % at the right */
+        cx = x + 58;
+        bw = (int32_t)(fm_fabsf(amt) * 44.0f + 0.5f);
+        if (on && bw > 0)
+            cv_rect(amt < 0.0f ? cx - bw : cx, y + 15, bw, 3, C_CYAN);
+        cv_rect(cx, y + 14, 1, 4, C_LBL2);
+    }
 }
 
 static float lfo_at(uint32_t shape, float ph)   /* the processor's lfo() */
@@ -710,11 +819,12 @@ static void disp_filter(void)
 
 static int on_page(uint32_t pgi, int32_t id)   /* the parameter is one of the page's knobs or switches */
 {
+    page_t p = page_of(pgi);
     uint32_t j;
     for (j = 0; j < 4u; j++)
-        if (PAGES[pgi].knob[j] == id)
+        if (p.knob[j] == id)
             return 1;
-    return PAGES[pgi].chip[0] == id || PAGES[pgi].chip[1] == id;
+    return p.chip[0] == id || p.chip[1] == id;
 }
 
 static void draw_display(uint32_t now)
@@ -734,6 +844,8 @@ static void draw_display(uint32_t now)
     case PG_VOICE: disp_voice(); break;
     case PG_SUB: disp_sub(); break;
     case PG_FILTER: disp_filter(); break;
+    case PG_MENV: disp_menv(); break;
+    case PG_MATRIX: disp_matrix(); break;
     }
     cv_rect(DX + 1, DY + 1, VW - 2, 15, C_BOX);   /* the title bar, over the picture */
     if (pg.page == PG_OSC) {             /* WAVETABLE and the table's name */
@@ -742,6 +854,14 @@ static void draw_display(uint32_t now)
         text_cat(ti, p->title);
         text_cat(ti, "  ");
         text_cat(ti, SPLFM_TABLE_NAMES[clamp(iround(pg.p[SPLFM_TABLE]), 0, (int32_t)SPLFM_NTABLES - 1)]);
+        cv_text(DX + 5, DY + 1, &FONT_XS, ti, C_CYAN);
+    } else if (pg.page == PG_MATRIX) {   /* MOD MATRIX and the slot on the knobs */
+        char ti[32], n[4];
+        ti[0] = 0;
+        text_cat(ti, p->title);
+        text_cat(ti, "  SLOT ");
+        int_text((int32_t)pg.slot + 1, n);
+        text_cat(ti, n);
         cv_text(DX + 5, DY + 1, &FONT_XS, ti, C_CYAN);
     } else {
         cv_text(DX + 5, DY + 1, &FONT_XS, p->title, C_CYAN);
@@ -759,7 +879,8 @@ static void draw_display(uint32_t now)
 
 static void draw_knobs(uint32_t now)
 {
-    const page_t *p = &PAGES[pg.page];
+    page_t pv = page_of(pg.page);
+    const page_t *p = &pv;
     uint32_t j;
     char t[16];
     cv_begin(240, 62, C_BG);
@@ -842,7 +963,14 @@ static void draw_chips(void)
     uint32_t j;
     char t[16];
     cv_begin(240, 56, C_BG);
-    if (p->chip[0] < 0)
+    if (pg.page == PG_MATRIX) {          /* SELECT: the slot on the knobs */
+        int32_t x;
+        frame_rect(8, 2, 110, 20, C_CHIP, C_CHIPBD);
+        x = cv_text(13, 4, &FONT_XS, "SEL", C_LBL2);
+        cv_text(x + 5, 4, &FONT_XS, "SLOT", C_LBL);
+        int_text((int32_t)pg.slot + 1, t);
+        cv_text(113 - text_w(&FONT_B, t), 3, &FONT_B, t, C_TXT);
+    } else if (p->chip[0] < 0)
         cv_text(12, 4, &FONT_XS, "NO SWITCHES ON THIS PAGE", C_LBL2);
     for (j = 0; j < 2u; j++) {
         int32_t id = p->chip[j], x = 8 + (int32_t)j * 114;
@@ -1150,6 +1278,14 @@ static int ui_button(uint32_t k)        /* 1: it was a page's or the Play view's
                 pg.page = pg.last_page = PG_FILTER;
             else if (i == PG_FX && pg.page == PG_FILTER)
                 pg.page = PG_PLAY;
+            else if (i == PG_ENV && pg.page == PG_ENV)   /* ENV again: MOD ENV */
+                pg.page = pg.last_page = PG_MENV;
+            else if (i == PG_ENV && pg.page == PG_MENV)
+                pg.page = PG_PLAY;
+            else if (i == PG_LFO && pg.page == PG_LFO)   /* LFO again: the MATRIX */
+                pg.page = pg.last_page = PG_MATRIX;
+            else if (i == PG_LFO && pg.page == PG_MATRIX)
+                pg.page = PG_PLAY;
             else if (i == PG_PLAY)
                 pg.page = pg.page == PG_PLAY ? pg.last_page : PG_PLAY;
             else if (pg.page == i)
@@ -1180,7 +1316,8 @@ static void palette_step(int32_t e)
 
 static int ui_encoder(uint32_t k, int32_t e)   /* 1: used */
 {
-    const page_t *p = &PAGES[pg.page == PG_PLAY ? pg.last_page : pg.page];
+    page_t pv = page_of(pg.page == PG_PLAY ? pg.last_page : pg.page);
+    const page_t *p = &pv;
     if (k >= EN_K1 && k <= EN_K4) {
         int32_t id = p->knob[k - EN_K1];
         if (id >= 0)
@@ -1197,8 +1334,27 @@ static int ui_encoder(uint32_t k, int32_t e)   /* 1: used */
             }
             return 1;
         }
-        if (p->chip[k == EN_ALGO] >= 0)
-            chip_turn((uint32_t)p->chip[k == EN_ALGO], e);
+        if (pg.page == PG_MATRIX && k == EN_SELECT) {   /* the slot */
+            char t[12], n[4];
+            pg.slot = (uint32_t)(((int32_t)pg.slot + e % (int32_t)SPLFM_MOD_SLOTS + (int32_t)SPLFM_MOD_SLOTS) %
+                                 (int32_t)SPLFM_MOD_SLOTS);
+            ui.redraw = 1;
+            if (ann_on()) {
+                t[0] = 0;
+                text_cat(t, "SLOT ");
+                int_text((int32_t)pg.slot + 1, n);
+                text_cat(t, n);
+                ann_say(t, 0, ANN_NOW);
+            }
+            return 1;
+        }
+        if (p->chip[k == EN_ALGO] >= 0) {
+            uint32_t id = (uint32_t)p->chip[k == EN_ALGO];
+            if (SPLFM_PARAMS[id].step > 0.0f)
+                chip_turn(id, e);
+            else
+                knob_turn(id, e);        /* (a continuous one: MOD ENV's AMOUNT) */
+        }
         return 1;
     }
     return 0;

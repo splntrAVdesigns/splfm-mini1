@@ -54,6 +54,8 @@ page's two switches on SELECT and ALGO.
 | FX | FX | The X/Y pad (drive across, delay mix up) and the filter's curve | Cutoff, res, drive (X), delay mix (Y) | Delay time · feedback |
 | VOICE | EDIT twice | The voices, lit with their notes while they sound, and the unison copies across the stereo field | Unison, detune, spread, warp amount | Mode (MONO, POLY 4, ECO 8) · octave |
 | SUB | EDIT three times | The sub's wave under the note's, and the noise, brighter or darker with its color | Sub level, noise level, noise color, key tracking | Sub octave (−1, −2) · sub wave (sine, square) |
+| MOD ENV | ENV twice | The MOD ENV's curve (upside down for a negative amount) and where it goes | Attack, decay, sustain, release | Target · amount |
+| MATRIX | LFO twice | The 8 slots: source > target, and each amount as a bar from the middle; the slot on the knobs is framed | The slot's source, target, amount · – | Slot · – |
 | FILTER | FX twice | The filter's response, its cutoff marked, and dotted lines where key tracking moves it an octave either way | Cutoff, res, filter drive, key tracking | Type (LP 12, LP 24, BP, HP, NOTCH) · – |
 
 ![The OSC page: the wavetable display, WT POS 70 % lit on K1, octave and retrigger on the switches](img/screen-osc.png "The OSC page")
@@ -102,6 +104,17 @@ The warp's amount is K4 on the VOICE page.
 
 ![The FILTER page: LP 24 with 65 % resonance and key tracking at 60 %](img/screen-filter.png "The FILTER page")
 
+**Modulation.** Two sources move other sounds' settings while you play, each note on its own:
+- **MOD ENV** (ENV twice) is a second ADSR. It starts with each note and lets go when the note does. **TO** (SELECT) picks what it moves, and **AMT** (ALGO) how far and which way, −100 % to +100 %. At 0 it is off. A pluck: attack 1 ms, decay 200 ms, sustain 0, TO CUTOFF, AMT +60 %.
+- **MATRIX** (LFO twice) has 8 slots. SELECT picks the slot; K1 is its **SOURCE** (OFF, MOD ENV or LFO), K2 its **TARGET** and K3 its **AMOUNT**. The LFO here is the LFO page's (its rate and shape), at full depth: the LFO page's own AMOUNT is only for its own destination.
+- **Targets:** PITCH (±24 semitones at full), WT POS, FM AMT, FM FB, CUTOFF (±7 octaves), RES, LEVEL (down to silence, or up to double), WARP (when a warp is on), SUB and NOISE.
+- Several routes to one target add up. The settings move once every 2.9 ms (the LFO's rate of change too), smoothly enough for sweeps and plucks.
+- In every preset all routes are off, so the Lab's ten sound as on the website.
+
+![The MOD ENV page: a fast pluck to the cutoff, +70 %](img/screen-menv.png "The MOD ENV page")
+
+![The MATRIX page: slot 3, the LFO to warp at +50 %](img/screen-matrix.png "The MATRIX page")
+
 Turning a knob lights it and shows its value top right for a moment. The footer shows the preset, the volume and
 CPU, the share of its time the sound takes.
 
@@ -112,7 +125,7 @@ CPU, the share of its time the sound takes.
 | Control | What it does |
 | --- | --- |
 | Keys | Play SPLFM, louder the harder they land. Each key also sends its note with its velocity over USB and Bluetooth, on channel 1. Press a held key harder to send aftertouch. In MONO one note sounds at a time (the last key pressed); POLY and ECO play chords (see Voices). |
-| EDIT · SEL · ENV · LFO · FX | Open the OSC, FM, ENV, LFO and FX pages. Press the open page's button again for the Play view; EDIT goes OSC, VOICE, SUB, then the Play view; FX goes FX, FILTER, then the Play view. |
+| EDIT · SEL · ENV · LFO · FX | Open the OSC, FM, ENV, LFO and FX pages. Press the open page's button again for the Play view; EDIT goes OSC, VOICE, SUB, then the Play view; FX goes FX, FILTER, then the Play view; ENV goes ENV, MOD ENV; LFO goes LFO, MATRIX. |
 | HOME | The Play view, and from it back to the last page. |
 | K1 – K4 | The page's four knobs. On the Play view they're the last page's, and the value shows by the note. |
 | SELECT · ALGO | The page's two switches. On the Play view, SELECT shows the scope and bars, the scope, or the bars, and ALGO picks the displays' colors (below). |
