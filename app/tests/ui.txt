@@ -154,13 +154,72 @@ expect page 1
 tap HOME
 wait 30
 expect page 0
-# GLO: the CPU breakdown in the footer
+# GLO: GLOBAL (tempo, swing, MIDI channel; the CPU breakdown in the footer), again ARP, again the Play view
 tap GLO
 wait 600
+expect page 13
 shot ui-play-detail.png
+turn K1 -30
+turn K2 25
+turn K3 3
+wait 30
+expect param77 90000
+expect engine77 90000
+expect param86 125
+expect engine91 3000
+expect dirty 1
+# (back: the later sections play MIDI on channel 1, at 120 BPM)
+turn K1 30
+turn K2 -25
+turn K3 -3
+wait 30
+expect engine91 0
+tap GLO
+wait 30
+expect page 14
+turn SELECT 2
+turn K2 1
+wait 30
+expect engine87 2000
+expect engine89 2000
+# the tempo and the arp's settings are global: a preset does not change them
+turn K4 -10
+wait 30
+turn PRESET 1
+wait 60
+expect engine86 0
+expect engine87 2000
+expect engine89 2000
+expect param87 2000
+turn PRESET -1
+wait 60
 tap GLO
 midi 80 30 00
 wait 100
+expect page 0
+# the arp: ON plays the keys held in turn (MIDI's too), letting go ends it; LATCH keeps the chord; OFF
+tap ARP
+wait 30
+expect arp 1
+midi 90 3C 64
+midi 90 40 64
+wait 300
+expect arp_notes 2
+midi 80 3C 00
+midi 80 40 00
+wait 50
+expect arp_notes 0
+tap ARP
+wait 30
+expect arp 2
+midi 90 3C 64
+midi 80 3C 00
+wait 300
+expect arp_notes 1
+tap ARP
+wait 30
+expect arp 0
+expect arp_notes 0
 # Phase F2b: VOICE, OSC's second page (EDIT on OSC); EDIT again: the Play view
 midi 80 30 00
 wait 30

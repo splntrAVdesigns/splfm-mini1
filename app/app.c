@@ -12,16 +12,60 @@
 #include "fastmath.h"
 #include "splfm_core.h"
 
-#define SET_MAGIC 0x54504C31u            /* "TPL1": the bring-up settings record (the template's; SPLFM's own patch/store format replaces it in F3) */
+#define SET_MAGIC 0x32504C53u            /* "SLP2": F4's settings record (with the global tempo, swing, arp and MIDI channel;
+                                          * an older record is not read: the defaults) */
 typedef struct {
     uint32_t magic;
     int8_t octave;                       /* -2 .. +2: the keys' (the preset has an octave of its own) */
-    uint8_t preset;                      /* 0 .. NPRE-1 (F1's "wave" byte: the record's size is unchanged) */
+    uint8_t preset;                      /* 0 .. NPRE-1 */
     uint8_t ble_off;                     /* Bluetooth switched off (REC held); 0, the default: on */
-    uint8_t palette;                     /* the displays' colors: one of the Lab's five (ui.c PAL_NAME); F1's spare byte */
+    uint8_t palette;                     /* the displays' colors: one of the Lab's five (ui.c PAL_NAME) */
+    uint8_t bpm;                         /* the global settings, as the engine's parameters keep them (GLOBALS): */
+    uint8_t swing;                       /*   BPM 40..240; swing 0..50 (%); arp mode 0..3, rate 0..5, octaves 1..4, */
+    uint8_t arp_mode, arp_rate, arp_oct; /*   gate 5..100 (%); MIDI channel 0 (OMNI) .. 16 */
+    uint8_t arp_gate, midi_ch;
 } settings_t;
 static settings_t set;
 static uint8_t set_dirty;                /* changed since the last save: SAVE is lit */
+
+/* the engine's parameters that are global settings on the FM-1: a preset does not change them (they are put back
+ * after each), turning one changes the settings (SAVE keeps them) */
+static const uint8_t GLOBALS[7] = {SPLFM_BPM, SPLFM_SWING, SPLFM_ARP_MODE, SPLFM_ARP_RATE, SPLFM_ARP_OCT,
+                                   SPLFM_ARP_GATE, SPLFM_MIDI_CH};
+static int is_global(uint32_t id)
+{
+    uint32_t i;
+    for (i = 0; i < 7u; i++)
+        if (GLOBALS[i] == id)
+            return 1;
+    return 0;
+}
+static float global_get(uint32_t id)
+{
+    switch (id) {
+    case SPLFM_BPM: return (float)set.bpm;
+    case SPLFM_SWING: return (float)set.swing / 100.0f;
+    case SPLFM_ARP_MODE: return (float)set.arp_mode;
+    case SPLFM_ARP_RATE: return (float)set.arp_rate;
+    case SPLFM_ARP_OCT: return (float)set.arp_oct;
+    case SPLFM_ARP_GATE: return (float)set.arp_gate / 100.0f;
+    default: return (float)set.midi_ch;
+    }
+}
+static void global_put(uint32_t id, float v)
+{
+    uint8_t b = (uint8_t)(int32_t)(v * (id == SPLFM_SWING || id == SPLFM_ARP_GATE ? 100.0f : 1.0f) + 0.5f);
+    switch (id) {
+    case SPLFM_BPM: set.bpm = b; break;
+    case SPLFM_SWING: set.swing = b; break;
+    case SPLFM_ARP_MODE: set.arp_mode = b; break;
+    case SPLFM_ARP_RATE: set.arp_rate = b; break;
+    case SPLFM_ARP_OCT: set.arp_oct = b; break;
+    case SPLFM_ARP_GATE: set.arp_gate = b; break;
+    default: set.midi_ch = b; break;
+    }
+    set_dirty = 1;
+}
 
 static void upper(const char *s, char *d)   /* a preset's name, as the screen and the screen reader say it */
 {
@@ -60,7 +104,7 @@ static splfm_t syn;                      /* the audio interrupt's alone, but at 
 #ifndef RING_PUBLISH
 #define RING_PUBLISH() __asm__ volatile("" ::: "memory")
 #endif
-enum { SEV_ON, SEV_OFF, SEV_ALL, SEV_PRESET, SEV_PARAM };
+enum { SEV_ON, SEV_OFF, SEV_ALL, SEV_PRESET, SEV_PARAM, SEV_ARP };
 #define NEV 64u
 static volatile uint32_t ev_q[NEV], ev_w, ev_r;
 static volatile float ev_v[NEV];         /* a parameter's value (SEV_PARAM) */
@@ -91,15 +135,18 @@ static void midi_in(void)                    /* audio interrupt: the packets tha
     int port;
     while (plat_midi_in(&pkt, &port)) {
         uint32_t st = (pkt >> 8) & 0xFFu, d1 = (pkt >> 16) & 0x7Fu, d2 = pkt >> 24;
+        uint32_t ch = (uint32_t)(syn.p[SPLFM_MIDI_CH] + 0.5f);   /* (the MIDI channel: 0 OMNI) */
+        if (st >= 0x80u && st < 0xF0u && ch && (st & 0x0Fu) != ch - 1u)   /* another channel's (not OMNI) */
+            continue;
         if (st != 0xF8u && st != 0xFEu) {    /* (clock and active sensing would flood the screen) */
             midi_last = pkt;
             midi_last_port = (uint32_t)port;
             midi_count++;
         }
-        if ((st & 0xF0u) == 0x90u && d2)
-            splfm_note_on(&syn, (int32_t)d1, (float)d2 / 127.0f);
+        if ((st & 0xF0u) == 0x90u && d2)     /* (through the player: the arp plays MIDI's notes too) */
+            splfm_key(&syn, (int32_t)d1, (float)d2 / 127.0f, 1);
         else if ((st & 0xF0u) == 0x80u || (st & 0xF0u) == 0x90u)
-            splfm_note_off(&syn, (int32_t)d1);
+            splfm_key(&syn, (int32_t)d1, 0, 0);
         else if ((st & 0xF0u) == 0xE0u)      /* pitch bend: +-2 semitones */
             splfm_bend(&syn, (float)((int32_t)(d1 | (d2 & 0x7Fu) << 7) - 8192) * (2.0f / 8192.0f));
         else if ((st & 0xF0u) == 0xB0u && (d1 == 120u || d1 == 123u))   /* all sound / all notes off */
@@ -113,13 +160,18 @@ static void ev_drain(void)                   /* audio interrupt: the main loop's
     while (r != ev_w) {
         uint32_t e = ev_q[r % NEV], a = (e >> 8) & 0xFFFFu, b = e & 0xFFu;
         switch (e >> 24) {
-        case SEV_ON: splfm_note_on(&syn, (int32_t)a, (float)b / 127.0f); break;
-        case SEV_OFF: splfm_note_off(&syn, (int32_t)a); break;
+        case SEV_ON: splfm_key(&syn, (int32_t)a, (float)b / 127.0f, 1); break;
+        case SEV_OFF: splfm_key(&syn, (int32_t)a, 0, 0); break;
         case SEV_ALL: splfm_all_off(&syn); break;
         case SEV_PRESET:
-            if (a < NPRE)
+            if (a < NPRE) {
+                uint32_t g;
                 splfm_patch(&syn, preset_at(a)->v);
+                for (g = 0; g < 7u; g++)     /* (the global settings stay) */
+                    splfm_set(&syn, GLOBALS[g], global_get(GLOBALS[g]));
+            }
             break;
+        case SEV_ARP: splfm_arp(&syn, (int32_t)a); break;
         case SEV_PARAM: splfm_set(&syn, a, ev_v[r % NEV]); break;
         }
         r++;
@@ -151,8 +203,7 @@ void app_render(int32_t *lr, uint32_t n, uint32_t master_q12)
         uint32_t m = n - k < SPLFM_BLOCK ? n - k : SPLFM_BLOCK;
         float mono[SPLFM_BLOCK];
         uint32_t t0 = plat_ticks24(), t1, t2, t3;
-        splfm_voice_begin(&syn);             /* (splfm_process, in its stages, each timed) */
-        splfm_voice_render(&syn, mono, m);
+        splfm_play(&syn, mono, m);           /* (splfm_process, in its stages, each timed; the arp on its clock) */
         t1 = plat_ticks24();
         splfm_fx(&syn, mono, l, r, m);
         t2 = plat_ticks24();
@@ -195,13 +246,29 @@ static void settings_defaults(void)
     set.preset = 0;
     set.ble_off = 0;
     set.palette = 0;
+    set.bpm = 120;
+    set.swing = 0;
+    set.arp_mode = 0;
+    set.arp_rate = 3;                    /* 1/16 */
+    set.arp_oct = 1;
+    set.arp_gate = 80;
+    set.midi_ch = 0;                     /* OMNI */
 }
 
 static void settings_load(void)          /* the saved settings, or the defaults when there are none or they are wrong */
 {
-    if (plat_store_load(OBJ_SETTINGS, &set, sizeof set) != (int)sizeof set || set.magic != SET_MAGIC
+    int got = plat_store_load(OBJ_SETTINGS, &set, sizeof set);
+    if (got == 8 && set.magic == 0x54504C31u) {   /* F3's record ("TPL1": 8 bytes): kept, the new settings their defaults */
+        settings_t old = set;
+        settings_defaults();
+        set.octave = old.octave, set.preset = old.preset, set.ble_off = old.ble_off, set.palette = old.palette;
+        got = (int)sizeof set;
+    }
+    if (got != (int)sizeof set || set.magic != SET_MAGIC
         || set.octave < -2 || set.octave > 2 || set.preset >= NPRE || set.ble_off > 1u
-        || set.palette >= 5u)
+        || set.palette >= 5u || set.bpm < 40u || set.bpm > 240u || set.swing > 50u || set.arp_mode > 3u
+        || set.arp_rate > 5u || set.arp_oct < 1u || set.arp_oct > 4u || set.arp_gate < 5u || set.arp_gate > 100u
+        || set.midi_ch > 16u)
         settings_defaults();
 }
 
@@ -212,6 +279,11 @@ void app_init(void)                      /* the engine, then the saved settings 
     splfm_reverb_mem(&syn, rvb, SPLFM_REVERB_LEN(SR));
     settings_load();
     splfm_patch(&syn, preset_at(set.preset)->v);
+    {
+        uint32_t g;
+        for (g = 0; g < 7u; g++)
+            splfm_set(&syn, GLOBALS[g], global_get(GLOBALS[g]));
+    }
 }
 
 /* --------------------------------------------------------------------- UI --- */
@@ -226,6 +298,7 @@ static struct {
     int32_t turns[NE];                   /* detents since boot, per encoder */
     uint32_t turned_at[NE];              /* when each was last turned: it shows lit for a moment */
     uint8_t redraw;
+    uint32_t arp;                        /* the arp: 0 off, 1 on, 2 latch (not saved: off at power-on) */
 } ui;
 
 static void text_cat(char *d, const char *s)
@@ -391,6 +464,8 @@ static void dsp_update(void)
 
 #include "ui.c"
 
+static uint32_t midi_out_ch(void) { return set.midi_ch ? set.midi_ch - 1u : 0u; }   /* (OMNI sends on 1) */
+
 static void input(void)
 {
     uint32_t keys, btn = plat_buttons(), k;
@@ -406,15 +481,16 @@ static void input(void)
             ui.prs[k] = 0;
             ui.last_key = (int32_t)k;
             note_on(note, v);
-            plat_midi_send(0x09u | 0x90u << 8 | (uint32_t)note << 16 | v << 24, TO_USB | TO_BLE);   /* BLE: if built with it */
+            plat_midi_send(0x09u | (0x90u | midi_out_ch()) << 8 | (uint32_t)note << 16 | v << 24, TO_USB | TO_BLE);   /* BLE: if built with it */
         } else if (!(keys & bit) && (ui.keys & bit)) {
             ui.prs[k] = 0;
             note_off(note);
-            plat_midi_send(0x08u | 0x80u << 8 | (uint32_t)note << 16, TO_USB | TO_BLE);
+            plat_midi_send(0x08u | (0x80u | midi_out_ch()) << 8 | (uint32_t)note << 16, TO_USB | TO_BLE);
         } else if ((keys & bit) && touch_pressure(k) != ui.prs[k]) {   /* pressure: poly aftertouch */
             ui.prs[k] = touch_pressure(k);
             ui.redraw = 1;
-            plat_midi_send(0x0Au | 0xA0u << 8 | (uint32_t)note << 16 | (uint32_t)ui.prs[k] << 24, TO_USB | TO_BLE);
+            plat_midi_send(0x0Au | (0xA0u | midi_out_ch()) << 8 | (uint32_t)note << 16 | (uint32_t)ui.prs[k] << 24,
+                           TO_USB | TO_BLE);
         }
     }
     for (k = 0; k < NB; k++) {               /* a button pressed: its name, and what it does here */
@@ -429,7 +505,13 @@ static void input(void)
             octave_step(1);
         else if (k == B_REC && FM1B_BLE)
             ui.rec_t = plat_ms();                /* a press: on release (a hold switches Bluetooth) */
-        else if (ui_button(k)) {             /* a page, the Play view, GLO */
+        else if (k == B_ARP) {               /* the arp: OFF -> ON -> LATCH -> OFF */
+            static const char *const AS[3] = {"OFF", "ON", "LATCH"};
+            ui.arp = (ui.arp + 1u) % 3u;
+            ev_post(SEV_ARP, ui.arp, 0);
+            app_say("ARP", AS[ui.arp]);
+            ui.redraw = 1;
+        } else if (ui_button(k)) {             /* a page, the Play view, GLO */
         } else if (k == B_SAVE) {
             if (plat_store_save(OBJ_SETTINGS, &set, sizeof set) == 0) {
                 set_dirty = 0;
@@ -630,6 +712,10 @@ int app_expect(const char *what, int *got)
         *got = (int)(v * 1000.0f + (v < 0 ? -0.5f : 0.5f));
     } else if (!strcmp(what, "table"))   /* the table the engine has built */
         *got = (int)syn.table_built;
+    else if (!strcmp(what, "arp"))      /* the arp: 0 off, 1 on, 2 latch (the engine's) */
+        *got = (int)syn.pl.arp;
+    else if (!strcmp(what, "arp_notes"))   /* the arp's chord: its notes */
+        *got = (int)syn.pl.nheld;
     else if (!strcmp(what, "voices"))   /* the engine's voices sounding (MONO 1, POLY up to 4, ECO 8) */
         *got = (int)splfm_active(&syn);
     else if (!strncmp(what, "engine", 6) && what[6] >= '0' && what[6] <= '9') {   /* engineN: the engine's parameter N x 1000 */

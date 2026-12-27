@@ -9,7 +9,7 @@
 static int32_t iround(float v) { return (int32_t)(v < 0.0f ? v - 0.5f : v + 0.5f); }
 
 /* ------------------------------------------------------------------ pages --- */
-enum { PG_PLAY, PG_OSC, PG_FM, PG_ENV, PG_LFO, PG_FX, PG_VOICE, PG_SUB, PG_FILTER, PG_MENV, PG_MATRIX, PG_LFO2, PG_SPACE, PG_N };
+enum { PG_PLAY, PG_OSC, PG_FM, PG_ENV, PG_LFO, PG_FX, PG_VOICE, PG_SUB, PG_FILTER, PG_MENV, PG_MATRIX, PG_LFO2, PG_SPACE, PG_GLOBAL, PG_ARP, PG_N };
 typedef struct {
     const char *tab, *title;
     int8_t knob[4];                      /* K1-K4: SPLFM_* ids, -1 free */
@@ -31,11 +31,13 @@ static const page_t PAGES[PG_N] = {
     {"LFO 2", "LFO 2", {SPLFM_LFO2_RATE, SPLFM_LFO2_SYNC, SPLFM_LFO2_SHAPE, SPLFM_LFO2_MODE}, {SPLFM_LFO2_DEST, SPLFM_LFO2_AMT}},
     {"SPACE", "CHORUS  REVERB  OTT", {SPLFM_CHORUS_MIX, SPLFM_REVERB_MIX, SPLFM_REVERB_SIZE, SPLFM_OTT},
      {SPLFM_DELAY_SYNC, SPLFM_CHORUS_RATE}},
+    {"GLO", "GLOBAL  TEMPO  MIDI", {SPLFM_BPM, SPLFM_SWING, SPLFM_MIDI_CH, -1}, {-1, -1}},
+    {"ARP", "ARPEGGIATOR", {SPLFM_ARP_RATE, SPLFM_ARP_OCT, SPLFM_ARP_GATE, SPLFM_SWING}, {SPLFM_ARP_MODE, -1}},
 };
 /* the button that opens each page (pressed again, or HOME: the Play view). VOICE and SUB are OSC's second and
  * third pages: EDIT goes OSC -> VOICE -> SUB -> the Play view */
 static const uint8_t PAGE_BTN[PG_N] = {B_HOME, B_EDIT, B_SEL, B_ENV, B_LFO, B_FX, 0xFFu, 0xFFu, 0xFFu, 0xFFu, 0xFFu, 0xFFu,
-                                       0xFFu};
+                                       0xFFu, B_GLO, 0xFFu};
 /* the second (and third) pages: FILTER is FX's, MOD ENV is ENV's, LFO 2 and MATRIX are LFO's, VOICE and SUB EDIT's. Each
  * shows in its first page's tab */
 static uint32_t page_parent(uint32_t pgi)
@@ -65,7 +67,8 @@ static const char *const P_LABEL[SPLFM_NPARAM] = {
     "SOURCE", "TARGET", "AMOUNT",
     "SOURCE", "TARGET", "AMOUNT",
     "SYNC", "RATE", "SHAPE", "SYNC", "MODE", "TO", "AMT", "BPM", "GLIDE", "TIME",
-    "CHORUS", "RATE", "REVERB", "SIZE", "OTT", "SYNC"};
+    "CHORUS", "RATE", "REVERB", "SIZE", "OTT", "SYNC",
+    "SWING", "MODE", "RATE", "OCT", "GATE", "MIDI CH"};
 static uint32_t p_exp(uint32_t id)       /* knob travel is logarithmic (times, frequencies) */
 {
     return id == SPLFM_ATTACK || id == SPLFM_DECAY || id == SPLFM_RELEASE || id == SPLFM_LFO_RATE || id == SPLFM_CUTOFF ||
@@ -157,7 +160,7 @@ static void patch_from_preset(void)
 {
     uint32_t i;
     for (i = 0; i < SPLFM_NPARAM; i++)
-        pg.p[i] = preset_at(set.preset)->v[i];
+        pg.p[i] = is_global(i) ? global_get(i) : preset_at(set.preset)->v[i];
 }
 
 /* -------------------------------------------------------------- the values --- */
@@ -218,6 +221,26 @@ static void p_text(uint32_t id, float v, char *b)   /* params.ts fmt(), in the F
     case SPLFM_LFO_SHAPE: case SPLFM_LFO2_SHAPE: text_cat(b, SHAPE[clamp(r, 0, 3)]); return;
     case SPLFM_LFO_SYNC: case SPLFM_LFO2_SYNC: case SPLFM_DELAY_SYNC: text_cat(b, SPLFM_SYNC_NAMES[clamp(r, 0, (int32_t)SPLFM_NSYNC - 1)]); return;
     case SPLFM_LFO2_MODE: text_cat(b, r ? "FREE" : "RETRIG"); return;
+    case SPLFM_ARP_MODE: text_cat(b, SPLFM_ARP_MODE_NAMES[clamp(r, 0, 3)]); return;
+    case SPLFM_ARP_RATE: text_cat(b, SPLFM_ARP_RATE_NAMES[clamp(r, 0, 5)]); return;
+    case SPLFM_ARP_OCT:
+        int_text(clamp(r, 1, 4), t);
+        text_cat(b, t);
+        return;
+    case SPLFM_MIDI_CH:
+        if (r <= 0) {
+            text_cat(b, "OMNI");
+            return;
+        }
+        text_cat(b, "CH ");
+        int_text(r, t);
+        text_cat(b, t);
+        return;
+    case SPLFM_SWING:                    /* 0..50 %, as the Lab's */
+        int_text(iround(v * 100.0f), t);
+        text_cat(b, t);
+        text_cat(b, "%");
+        return;
     case SPLFM_GLIDE_MODE: text_cat(b, r == 2 ? "LEGATO" : r == 1 ? "ALWAYS" : "OFF"); return;
     case SPLFM_BPM:
         int_text(r, t);
@@ -339,6 +362,8 @@ static void p_set(uint32_t id, float v)  /* the main loop's copy, and the engine
     char t[20], s[32];
     pg.p[id] = fm_clampf(v, d->min, d->max);
     ev_post_param(id, pg.p[id]);
+    if (is_global(id))                   /* (a global setting: kept over presets, saved with SAVE) */
+        global_put(id, pg.p[id]);
     pg.flash_id = (int32_t)id;
     pg.flash_until = plat_ms() + 1500u;
     if (id == SPLFM_DRIVE || id == SPLFM_MIX) {   /* the puck's trail */
@@ -654,6 +679,53 @@ static void disp_matrix(void)
 }
 
 static void sync_note(uint32_t sync_id);
+/* GLOBAL: the tempo, large, and a bar of 16ths as the swing places them (the off-beats pushed back) */
+static void disp_global(void)
+{
+    char t[16];
+    float sw = pg.p[SPLFM_SWING], m = 0.5f + sw / 3.0f;
+    uint32_t i;
+    int_text(iround(pg.p[SPLFM_BPM]), t);
+    cv_text(DX + 14, DY + 22, &FONT_B, t, C_TXT);
+    cv_text(DX + 16 + text_w(&FONT_B, t), DY + 26, &FONT_XS, "BPM", C_LBL);
+    for (i = 0; i < 16u; i++) {          /* a bar: 16 16ths; each 8th's second one at m of the way */
+        float x = ((float)(i / 2u) + (i & 1u ? m : 0.0f)) / 8.0f;
+        int32_t px = DX + 14 + (int32_t)(x * 190.0f), h = i % 4u == 0u ? 14 : 8;
+        cv_rect(px, DY + 74 - h, 3, h, i & 1u ? C_CYAN : C_TXT);
+    }
+    cv_rect(DX + 14, DY + 75, 193, 1, C_TRACK);
+    {
+        char v[12];
+        t[0] = 0;
+        text_cat(t, "SWING ");
+        p_text(SPLFM_SWING, sw, v);
+        text_cat(t, v);
+        cv_text(DX + VW - 8 - text_w(&FONT_XS, t), DY + 82, &FONT_XS, t, sw > 0.0f ? C_CYAN : C_LBL2);
+    }
+}
+/* ARP: its order over a chord (C, E, G) and its octaves, as steps from low to high; the state, and how to change it */
+static void disp_arp(void)
+{
+    static const char *const AS[3] = {"OFF  (PRESS ARP)", "ON", "LATCH"};
+    uint32_t octs = (uint32_t)clamp(iround(pg.p[SPLFM_ARP_OCT]), 1, 4), len = 3u * octs, i;
+    int32_t mode = iround(pg.p[SPLFM_ARP_MODE]);
+    for (i = 0; i < 16u; i++) {
+        uint32_t idx, h;
+        if (mode == 1)
+            idx = len - 1u - i % len;
+        else if (mode == 2)
+            idx = len == 1u ? 0 : (i % (2u * len - 2u) < len ? i % (2u * len - 2u) : 2u * len - 2u - i % (2u * len - 2u));
+        else if (mode == 3)
+            idx = (i * 7u + 3u) % len;   /* (random: a sample of it) */
+        else
+            idx = i % len;
+        h = 6u + idx * 50u / (len > 1u ? len - 1u : 1u);
+        cv_rect(DX + 14 + (int32_t)i * 12, DY + 74 - (int32_t)h, (int32_t)(1.0f + pg.p[SPLFM_ARP_GATE] * 9.0f), (int32_t)h,
+                ui.arp ? C_CYAN : C_LBL2);   /* (each step as wide as its gate) */
+    }
+    cv_rect(DX + 14, DY + 75, 190, 1, C_TRACK);
+    cv_text(DX + 14, DY + 82, &FONT_XS, AS[ui.arp % 3u], ui.arp ? C_CYAN : C_LBL2);
+}
 /* SPACE: the reverb's tail to scale (its height the mix, its length the size), the chorus's sway on it, OTT's three
  * bands' gains live (up: above the line), and the delay's note value when synced */
 static void disp_space(void)
@@ -941,6 +1013,8 @@ static void draw_display(uint32_t now)
     case PG_MATRIX: disp_matrix(); break;
     case PG_LFO2: disp_lfo2(); break;
     case PG_SPACE: disp_space(); break;
+    case PG_GLOBAL: disp_global(); break;
+    case PG_ARP: disp_arp(); break;
     }
     cv_rect(DX + 1, DY + 1, VW - 2, 15, C_BOX);   /* the title bar, over the picture */
     if (pg.page == PG_OSC) {             /* WAVETABLE and the table's name */
@@ -1019,6 +1093,8 @@ static void ui_footer(int32_t y, int left_preset)
         text_cat(t, " / ");
         int_text((int32_t)NPRE, v);
         text_cat(t, v);
+        if (ui.arp)
+            text_cat(t, ui.arp == 2u ? "  LATCH" : "  ARP");
     } else {
         text_cat(t, "COLOR ");
         text_cat(t, PAL_NAME[set.palette]);
@@ -1388,23 +1464,23 @@ static int ui_button(uint32_t k)        /* 1: it was a page's or the Play view's
                 pg.page = pg.last_page = PG_MATRIX;
             else if (i == PG_LFO && pg.page == PG_MATRIX)
                 pg.page = PG_PLAY;
+            else if (i == PG_GLOBAL && pg.page == PG_GLOBAL)   /* GLO again: the ARP page */
+                pg.page = pg.last_page = PG_ARP;
+            else if (i == PG_GLOBAL && pg.page == PG_ARP)
+                pg.page = PG_PLAY;
             else if (i == PG_PLAY)
                 pg.page = pg.page == PG_PLAY ? pg.last_page : PG_PLAY;
             else if (pg.page == i)
                 pg.page = PG_PLAY;
             else
                 pg.page = (uint8_t)(pg.last_page = (uint8_t)i);
+            pg.detail = pg.page == PG_GLOBAL || pg.page == PG_ARP;   /* (GLO's pages: the CPU breakdown below) */
             if (ann_on()) {
                 ann_say(pg.page == PG_PLAY ? "PLAY VIEW" : PAGES[pg.page].tab, 0, ANN_NOW);
             }
             ui.redraw = 1;
             return 1;
         }
-    if (k == B_GLO) {
-        pg.detail ^= 1u;
-        ui.redraw = 1;
-        return 1;
-    }
     return 0;
 }
 

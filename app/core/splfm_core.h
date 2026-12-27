@@ -100,6 +100,13 @@ enum {
     /* the fx after the website's: drive -> CHORUS -> delay -> REVERB -> OTT -> (the FM-1's limiter). All 0: off */
     SPLFM_CHORUS_MIX, SPLFM_CHORUS_RATE, SPLFM_REVERB_MIX, SPLFM_REVERB_SIZE, SPLFM_OTT,
     SPLFM_DELAY_SYNC,                    /* 0: DELAY TIME's; else a note value at BPM (one over 0.5 s: halved till it fits) */
+    /* the clock and the arp (the FM-1 keeps these and SPLFM_BPM as global settings: a preset does not change them) */
+    SPLFM_SWING,                         /* 0..0.5: the off-beat 16th pushed back by up to a third of a 16th (the Lab's) */
+    SPLFM_ARP_MODE,                      /* 0 UP, 1 DOWN, 2 UP-DOWN, 3 RANDOM */
+    SPLFM_ARP_RATE,                      /* 0..5: 1/4, 1/8, 1/8T, 1/16, 1/16T, 1/32 (the Lab's) */
+    SPLFM_ARP_OCT,                       /* 1..4 octaves */
+    SPLFM_ARP_GATE,                      /* 0.05..1 of a step */
+    SPLFM_MIDI_CH,                       /* 0 OMNI, 1..16 (the host's: the engine does not read it) */
     SPLFM_NPARAM
 };
 #define SPLFM_NSYNC 17u
@@ -210,6 +217,19 @@ typedef struct {
     uint32_t ott_n;
     /* the device's safety limiter (splfm_limit) */
     float lim_g;
+    /* the player: the keys held, and the arp on its clock (splfm_key, splfm_arp, splfm_play) */
+    struct {
+        int32_t phys[SPLFM_MAX_HELD];    /* keys down, as pressed, and their velocities */
+        float phys_v[SPLFM_MAX_HELD];
+        uint32_t nphys;
+        int32_t held[SPLFM_MAX_HELD];    /* the arp's notes (LATCH: the chord last played) */
+        float held_v[SPLFM_MAX_HELD];
+        uint32_t nheld;
+        int32_t arp;                     /* 0 off, 1 on, 2 latch */
+        int32_t running, cur, k;         /* the clock runs; the arp's note sounding (-1); the next tick in its 8th */
+        uint32_t tick, count, rng;
+        float pos, off_in;               /* samples into this 8th; until the arp's note ends (<0: none) */
+    } pl;
 } splfm_t;
 
 /* fill the wavetables (once, at boot: about 1 M multiply-adds). scratch: SPLFM_TABLES_SCRATCH floats of working
@@ -245,6 +265,15 @@ void splfm_bend(splfm_t *s, float semitones);
 void splfm_voice_begin(splfm_t *s);
 void splfm_voice_render(splfm_t *s, float *mono, uint32_t n);
 void splfm_fx(splfm_t *s, const float *mono, float *l, float *r, uint32_t n);
+
+/* the player, between the keys (and MIDI) and the voices: with the arp off a key plays its note; on, the keys held
+ * (or, LATCH, the chord last played) are played in turn on the clock (SPLFM_BPM, SPLFM_SWING; the Lab's 24 ticks a
+ * beat). splfm_play renders the voices' block in spans between the clock's events (as the browser's worklet) */
+void splfm_key(splfm_t *s, int32_t note, float vel, int down);
+void splfm_arp(splfm_t *s, int32_t state);              /* 0 off, 1 on, 2 latch */
+void splfm_play(splfm_t *s, float *mono, uint32_t n);   /* splfm_voice_begin + splfm_voice_render, with the clock */
+extern const char *const SPLFM_ARP_MODE_NAMES[4];
+extern const char *const SPLFM_ARP_RATE_NAMES[6];
 
 /* the latest note's pitch in Hz (the FM-1's scope follows it), and the voices sounding */
 float splfm_freq(const splfm_t *s);
