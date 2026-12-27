@@ -86,9 +86,17 @@ enum {
     SPLFM_MENV_AMT,                      /* -1..1 (0: off) */
     /* the mod matrix (LFO pressed twice): SPLFM_MOD_SLOTS slots of source, target, amount from here */
     SPLFM_MOD_BASE,
-    SPLFM_NPARAM = SPLFM_MOD_BASE + 3 * SPLFM_MOD_SLOTS
+    /* tempo sync (0 free: the RATE; 1..SPLFM_NSYNC-1 a note value at the patch's BPM) and LFO 2 */
+    SPLFM_LFO_SYNC = SPLFM_MOD_BASE + 3 * SPLFM_MOD_SLOTS,   /* LFO 1's */
+    SPLFM_LFO2_RATE, SPLFM_LFO2_SHAPE, SPLFM_LFO2_SYNC,
+    SPLFM_LFO2_MODE,                     /* 0 RETRIG (each note's own, from its note-on), 1 FREE (one for all) */
+    SPLFM_LFO2_DEST, SPLFM_LFO2_AMT,     /* its own route, as the MOD ENV's */
+    SPLFM_BPM,                           /* 40..240: the synced LFOs' tempo (MIDI clock's in F4) */
+    SPLFM_NPARAM
 };
-#define SPLFM_MOD_SRC(i) (SPLFM_MOD_BASE + 3u * (uint32_t)(i))       /* 0 off, 1 MOD ENV, 2 LFO */
+#define SPLFM_NSYNC 17u
+extern const char *const SPLFM_SYNC_NAMES[SPLFM_NSYNC];  /* "OFF", "1/32", "1/16T", .. "4 BARS" */
+#define SPLFM_MOD_SRC(i) (SPLFM_MOD_BASE + 3u * (uint32_t)(i))       /* 0 off, 1 MOD ENV, 2 LFO 1, 3 LFO 2 */
 #define SPLFM_MOD_DEST(i) (SPLFM_MOD_BASE + 3u * (uint32_t)(i) + 1u) /* a target */
 #define SPLFM_MOD_AMT(i) (SPLFM_MOD_BASE + 3u * (uint32_t)(i) + 2u)  /* -1..1 */
 /* the modulation targets: each note's own, once a 128-frame block (the LFO's control rate). Full amount moves:
@@ -97,9 +105,9 @@ enum {
     SPLFM_MT_PITCH, SPLFM_MT_WT_POS, SPLFM_MT_FM_AMT, SPLFM_MT_FM_FB, SPLFM_MT_CUTOFF, SPLFM_MT_RES, SPLFM_MT_LEVEL,
     SPLFM_MT_WARP, SPLFM_MT_SUB, SPLFM_MT_NOISE, SPLFM_NMT
 };
-#define SPLFM_NMSRC 3u
+#define SPLFM_NMSRC 4u
 extern const char *const SPLFM_MT_NAMES[SPLFM_NMT];       /* "PITCH" .. */
-extern const char *const SPLFM_MSRC_NAMES[SPLFM_NMSRC];   /* "OFF", "MOD ENV", "LFO" */
+extern const char *const SPLFM_MSRC_NAMES[SPLFM_NMSRC];   /* "OFF", "MOD ENV", "LFO 1", "LFO 2" */
 
 typedef struct {
     const char *id;                      /* the website's id ("wtPos") */
@@ -139,6 +147,8 @@ typedef struct {
     uint32_t nrng;                       /* its random numbers */
     splfm_real menv;                     /* its MOD ENV */
     int32_t mstage;                      /* 1 attack, 2 decay/sustain (released with the note) */
+    splfm_phase_t l2_phase;              /* its LFO 2 (RETRIG: from its note-on) */
+    splfm_real l2_sh;                    /* (its S&H value) */
 } splfm_voice_t;
 
 typedef struct {
@@ -157,6 +167,9 @@ typedef struct {
     float bend;
     splfm_phase_t lfo_phase;             /* in cycles */
     splfm_real sh;                       /* the S&H value */
+    splfm_phase_t l2_phase;              /* LFO 2 when FREE (one for all), and its S&H value and random numbers */
+    splfm_real l2_sh;
+    uint32_t l2rng;
     uint32_t rng, urng;                  /* the S&H's random numbers; the unison copies' start phases' */
     uint32_t uni_cap;                    /* the most unison copies a note in POLY (the CPU's budget: 4 notes x this) */
     volatile int32_t table_built, table_need;   /* the table in the memory; the one to build (-1 none) */

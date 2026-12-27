@@ -743,6 +743,85 @@ static void test_mod(void)
     }
 }
 
+/* tempo sync and LFO 2 */
+static double phase_of(uint32_t ph) { return (double)ph / 4294967296.0; }
+static void test_lfo2(void)
+{
+    static float x[44100], y[44100];
+    uint32_t i, up, dn;
+    /* sync: LFO 1 at 1/4 and 120 BPM is 2 Hz (a quarter second is half a cycle), playing or not; 1/8D at 60 BPM 4/3 Hz */
+    for (i = 0; i < 2; i++) {
+        fresh();
+        splfm_set(&s, SPLFM_LFO_RATE, 7);
+        splfm_set(&s, SPLFM_LFO_SYNC, 9);   /* 1/4 */
+        if (i)
+            splfm_note_on(&s, 60, 1);
+        render_mono(x, 11008);
+        CHECK(fabs(phase_of(s.lfo_phase) - 2.0 * 11008 / SR) < 1e-4, "LFO 1 sync (%s): phase %g, not %g",
+              i ? "playing" : "idle", phase_of(s.lfo_phase), 2.0 * 11008 / SR);
+    }
+    fresh();
+    splfm_set(&s, SPLFM_LFO_SYNC, 7);   /* 1/8D: 0.75 beat */
+    splfm_set(&s, SPLFM_BPM, 60);
+    render_mono(x, 11008);
+    CHECK(fabs(phase_of(s.lfo_phase) - 11008 / SR / 0.75) < 1e-4, "LFO 1 1/8D at 60 BPM: phase %g", phase_of(s.lfo_phase));
+
+    /* LFO 2: a square to PITCH, 1 Hz: up an octave for half a second, down for the next. RETRIG starts each note at
+     * the top; FREE runs on (a note 0.6 s in starts in the low half) */
+    for (i = 0; i < 2; i++) {
+        saw_patch(12000);
+        splfm_set(&s, SPLFM_LFO2_SHAPE, 2);
+        splfm_set(&s, SPLFM_LFO2_RATE, 1);
+        splfm_set(&s, SPLFM_LFO2_MODE, (float)i);
+        splfm_set(&s, SPLFM_LFO2_DEST, SPLFM_MT_PITCH);
+        splfm_set(&s, SPLFM_LFO2_AMT, 0.5f);
+        splfm_note_on(&s, 60, 1);
+        render_mono(x, 26496);           /* 0.6 s */
+        up = crossings(x + 2048, 4096), dn = crossings(x + 22300, 4096);
+        CHECK(up > 3 * dn, "LFO 2 square: %u crossings high, %u low", up, dn);
+        splfm_note_off(&s, 60);
+        render_mono(y, 44032);           /* (released: the voice ends) */
+        splfm_note_on(&s, 60, 1);
+        render_mono(x, 8192);
+        dn = crossings(x + 1024, 4096);
+        if (i == 0)
+            CHECK(dn > up / 3, "RETRIG: the next note does not start at the top (%u crossings, %u at the top)", dn, up);
+        else
+            CHECK(dn < up / 3, "FREE: the next note restarted (%u crossings, %u at the top)", dn, up);
+    }
+
+    /* LFO 2 in a matrix slot is its own route: the same to the bit */
+    for (i = 0; i < 2; i++) {
+        saw_patch(2000);
+        splfm_set(&s, SPLFM_LFO2_SYNC, 6);   /* 1/8 */
+        splfm_set(&s, SPLFM_LFO2_SHAPE, 1);
+        if (i) {
+            splfm_set(&s, SPLFM_MOD_SRC(5), 3);
+            splfm_set(&s, SPLFM_MOD_DEST(5), SPLFM_MT_CUTOFF);
+            splfm_set(&s, SPLFM_MOD_AMT(5), 0.4f);
+        } else {
+            splfm_set(&s, SPLFM_LFO2_DEST, SPLFM_MT_CUTOFF);
+            splfm_set(&s, SPLFM_LFO2_AMT, 0.4f);
+        }
+        splfm_note_on(&s, 55, 1);
+        render_mono(i ? y : x, 22016);
+    }
+    for (i = 0; i < 22016u && x[i] == y[i]; i++)
+        ;
+    CHECK(i == 22016u, "LFO 2 in a slot differs from its own route (sample %u)", i);
+    {
+        double a = 0, b = 0;
+        for (i = 0; i < 22016u; i++)
+            a += fabs(x[i]);
+        saw_patch(2000);
+        splfm_note_on(&s, 55, 1);
+        render_mono(y, 22016);
+        for (i = 0; i < 22016u; i++)
+            b += fabs(x[i] - y[i]);
+        CHECK(b > 0.05 * a, "LFO 2 -> CUTOFF changes nothing (%g of %g)", b, a);
+    }
+}
+
 int main(void)
 {
     splfm_tables(wt, pool.scratch);
@@ -760,6 +839,7 @@ int main(void)
     test_bank();
     test_filter();
     test_mod();
+    test_lfo2();
     printf("core: %d/%d checks passed\n", checks - fails, checks);
     return fails ? 1 : 0;
 }
