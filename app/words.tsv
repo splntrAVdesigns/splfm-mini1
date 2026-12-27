@@ -5,3 +5,11 @@ SPLFM	S P L F M
 K1 OCTAVE	knob 1, octave
 K2 WAVE	knob 2, wave
 CPU	C P U
+S+H	sample and hold
+KHZ	kilohertz
+WT POS	wavetable position
+DLY MIX	delay mix
+FEEDBK	feedback
+OP ENV	operator envelope
+VC	voice
+LM	limiter

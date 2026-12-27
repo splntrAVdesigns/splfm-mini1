@@ -1,12 +1,10 @@
 # SPLFM (pre-alpha)
 
 SPLFM is the wavetable + FM synth from the SPLNTR Lab, as firmware for the M-VAVE FM-1. **This pre-alpha build plays
-the SPLFM engine**, the same one as SPLFM Mini on the Lab page, with its ten factory presets. The FM-1's own controls
-for the engine (the knobs, the pages) come in the next builds. Until then the screen keeps the bring-up view from
-fm1-base's template: every control shows on it as you use it. This manual is rewritten for the full controls in
-Phase F3.
+the SPLFM engine**, the same one as SPLFM Mini on the Lab page, with its ten factory presets, and the FM-1 edits it:
+the Lab's five pages (OSC, FM, ENV, LFO, FX) on the knobs, and a Play view with a live oscilloscope.
 
-![The SPLFM screen at rest: the name at the top, the 14 buttons in four rows, the seven knobs with their counts, the keys, then OCT +0, 01 INIT, VOL 50%](img/screen-ready.png "SPLFM at rest")
+![The Play view: REESE GROWL large, a two-cycle oscilloscope in the Cyber palette and a spectrum strip under it](img/screen-play.png "The Play view")
 
 ---
 
@@ -39,15 +37,26 @@ can recover an FM-1 that doesn't start, too. For details, see felucca-bsp's `too
 
 ## 2. The screen
 
-![SPLFM while a key is held: C4 in the header with V 90 P 64, FX lit among the buttons, K3 at 3, the key filled on the keyboard](img/screen-playing.png "A key held, FX pressed, K3 turned")
+SPLFM starts on the **Play view** (above): the preset's name, the note you play, a live oscilloscope of the sound
+(two cycles of the note, so it stands still) and a spectrum strip. It's the view for playing once the sound is set.
 
-| Part | What it shows |
-| --- | --- |
-| Header | The name, and BLE, which lights while a computer or tablet is connected over Bluetooth. While you play a key, it shows the note, the velocity it landed at (V) and how hard you're pressing it (P). After a change, a message shows here for a moment. |
-| Buttons | All 14, by their names. A button lights while you hold it. |
-| Knobs | The seven encoders, each with a count of its turns. A knob lights for a moment as you turn it. |
-| Keys | The 27 keys, black above white. A held key fills up to its velocity, and white over that shows its pressure. |
-| Bottom line | The keys' octave, the preset (its number and name), the volume (MASTER) and CPU, the share of its time the sound takes. |
+The **pages** are the Lab's five tabs. Each has the Lab's display on top, the four knobs K1 to K4 under it, and the
+page's two switches on SELECT and ALGO.
+
+| Page | Button | Display | K1 – K4 | SELECT · ALGO |
+| --- | --- | --- | --- | --- |
+| OSC | EDIT | The wavetable bank, the frame WT POS picks lit in front | WT pos, semi, fine, level | Octave · retrigger |
+| FM | SEL | The modulator (dotted) bending the carrier | Ratio, amount, feedback, op env | – |
+| ENV | ENV | The amp envelope's curve | Attack, decay, sustain, release | – |
+| LFO | LFO | The LFO's waveform, a dot moving at its rate | Rate, amount | Destination · shape |
+| FX | FX | The X/Y pad (drive across, delay mix up) and the filter's curve | Cutoff, res, drive (X), delay mix (Y) | Delay time · feedback |
+
+![The OSC page: the wavetable display, WT POS 70 % lit on K1, octave and retrigger on the switches](img/screen-osc.png "The OSC page")
+
+![The FX page: the X/Y pad's puck at drive 60 % and delay mix 5 %, the filter's curve beside it](img/screen-fx.png "The FX page")
+
+Turning a knob lights it and shows its value top right for a moment. The footer shows the preset, the volume and
+CPU, the share of its time the sound takes.
 
 ---
 
@@ -56,21 +65,32 @@ can recover an FM-1 that doesn't start, too. For details, see felucca-bsp's `too
 | Control | What it does |
 | --- | --- |
 | Keys | Play SPLFM, louder the harder they land. Each key also sends its note with its velocity over USB and Bluetooth, on channel 1. Press a held key harder to send aftertouch. SPLFM plays one note at a time: the last key you pressed sounds, and letting it go returns to the one still held. |
+| EDIT · SEL · ENV · LFO · FX | Open the OSC, FM, ENV, LFO and FX pages. Press the open page's button again for the Play view. |
+| HOME | The Play view, and from it back to the last page. |
+| K1 – K4 | The page's four knobs. On the Play view they're the last page's, and the value shows by the note. |
+| SELECT · ALGO | The page's two switches. On the Play view, SELECT shows the scope and bars, the scope, or the bars, and ALGO picks the displays' colors (below). |
+| PRESET | Picks one of the ten presets on any page: Init, Sub Bass, Glass Pluck, Wobble, Air Pad, Acid Line, FM Bell, Hollow Lead, Reese Growl and Shimmer, as on the Lab page. A new preset starts from its own settings. |
 | OCT− · OCT+ | Set the keys' octave, from −2 to +2. Each preset has its own octave too. |
-| PRESET | Picks one of the ten presets: Init, Sub Bass, Glass Pluck, Wobble, Air Pad, Acid Line, FM Bell, Hollow Lead, Reese Growl and Shimmer, as on the Lab page. |
 | MASTER | Sets the volume. |
-| SAVE | Saves the octave, the preset and whether Bluetooth is on or off. SAVE lights while there's something to save. |
+| GLO | Shows where the CPU goes in the footer: the voice (VC), the effects (FX) and the limiter (LM). |
+| SAVE | Saves the octave, the preset, the colors and whether Bluetooth is on or off. SAVE lights while there's something to save. |
 | REC | Press it to find and connect a Bluetooth MIDI device. Hold it for a second to switch Bluetooth off or on. For details, see MIDI and audio. |
-| Every other button and knob | Shows its name on the screen, and does nothing else. This is where you wire up your own firmware. |
+| ARP · SEQ · PLAY | Kept for the arpeggiator and the sequencer, in a later build. |
+
+**Colors.** The displays take one of the Lab's five palettes: Cyber, Acid, Sunset, Ultraviolet and Toxic. Turn ALGO
+on the Play view to pick one; it tints the scope, the bars and every page's display, and SAVE keeps it.
+
+![The Play view in Sunset](img/screen-play-sunset.png "The Sunset palette")
 
 ---
 
 ## 4. Saving
 
-Press SAVE to keep the octave, the preset and whether Bluetooth is on. They come back the next time the FM-1 starts. SAVE stays lit while
-there are changes to save.
+Press SAVE to keep the octave, the preset, the colors and whether Bluetooth is on. They come back the next time the
+FM-1 starts. SAVE stays lit while there are changes to save.
 
-![After OCT+ and PRESET: OCT +1 and 02 SUB BASS, SAVE waiting](img/screen-settings.png "OCT+ and PRESET changed, not saved yet")
+Your edits to a preset's sound play until you change the preset, but they aren't saved yet: saving your own sounds
+comes with the preset library, in a later build.
 
 ---
 
@@ -112,7 +132,7 @@ reader or with its built-in voice.
 
 ## 7. Troubleshooting
 
-If you hear no sound, turn MASTER up. Some presets start slowly (Air Pad, Shimmer): hold the key.
+If you hear no sound, turn MASTER up, and check LEVEL on the OSC page. Some presets start slowly (Air Pad, Shimmer): hold the key.
 
 If the installer doesn't find the FM-1, use Chrome or Edge, and allow MIDI when the browser asks. Close any other
 programs that use the FM-1's MIDI port.

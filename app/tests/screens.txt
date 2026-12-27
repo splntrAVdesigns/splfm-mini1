@@ -1,16 +1,32 @@
 # The manual's screenshots (app/docs/img): ./build.sh --host, then
 #   app/build/host/splfm_host app/tests/screens.txt app/docs/img
 wait 900
-shot screen-ready.png
-key 7 down 90 50
-press FX
-turn K3 3
+turn PRESET 8
 wait 1400
-shot screen-playing.png
-release FX
-key 7 up
-tap OCT+
+midi 90 30 64
+wait 600
+shot screen-play.png
+tap EDIT
+wait 60
+shot screen-osc.png
+tap SEL
+wait 60
+shot screen-fm.png
+tap ENV
+wait 60
+shot screen-env.png
+tap LFO
+wait 400
+shot screen-lfo.png
+tap FX
 wait 30
-turn PRESET 1
+turn K3 -10
+wait 60
+shot screen-fx.png
+tap FX
 wait 30
-shot screen-settings.png
+turn ALGO 2
+wait 1400
+shot screen-play-sunset.png
+midi 80 30 00
+wait 100

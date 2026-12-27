@@ -5,9 +5,10 @@ the M-VAVE FM-1. The same engine runs in your browser on the Lab page.
 
 **Pre-alpha.** This build plays the SPLFM engine (wavetables, 2-operator FM, filter, envelope, LFO, drive and
 delay) with the Lab page's ten presets, from the keys with velocity and over MIDI by USB, Bluetooth and TRS. The
-FM-1's own controls for it, the bigger engine, 128 presets, sequencer and arpeggiator arrive in the next builds.
+Lab's five pages are on the FM-1's knobs, with a live oscilloscope and five color palettes. The bigger engine, 128
+presets, sequencer and arpeggiator arrive in the next builds.
 
-![SPLFM while a key is held](manual/img/screen-playing.png "SPLFM on the FM-1's screen")
+![SPLFM's Play view: the preset name and a live oscilloscope](manual/img/screen-play.png "SPLFM on the FM-1's screen")
 
 Installing needs Chrome or Edge on a computer and a USB data cable. You can always go back to M-VAVE's firmware.
 
