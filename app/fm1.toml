@@ -11,6 +11,8 @@ ble = true                     # Bluetooth MIDI (--no-ble builds without it)
 ble_stack = "own"              # fm1-base's own BLE stack: no JieLi binary libraries, ~80 KB less flash, ~35 KB less RAM
 ble_central = true             # and the FM-1 connects to Bluetooth MIDI devices too
 companion = true               # the companion services: saved settings (later presets) as files for a page
+midi_stamp = true              # MIDI in stamped where it lands (USB, TRS): MIDI clock IN placed to the sample
+ble_midi_time = true           # Bluetooth MIDI in by the sender's time (its BLE-MIDI stamps): the same for a clock over Bluetooth
 # the site (base/tools/make_site.py)
 tagline = "FM wavetable synth by SPLNTR, on the FM-1"
 repo = "https://github.com/splntrAVdesigns/splfm-mini1"

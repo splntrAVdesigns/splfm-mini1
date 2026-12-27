@@ -12,8 +12,10 @@
 #include "fastmath.h"
 #include "splfm_core.h"
 
-#define SET_MAGIC 0x33504C53u            /* "SLP3": F4's settings record (the global tempo, swing, arp, MIDI channel, scale
-                                          * and root, and the sequencer's pattern); SLP2 and TPL1 are read and kept */
+#define SET_MAGIC 0x34504C53u            /* "SLP4": F4's settings record (the global tempo, swing, arp, MIDI channel, scale
+                                          * and root, the sequencer's pattern, the clock's sync); SLP3, SLP2 and TPL1 are
+                                          * read and kept */
+#define SET_MAGIC3 0x33504C53u           /* "SLP3": part 2's (36 bytes: up to the pattern) */
 #define SET_MAGIC2 0x32504C53u           /* "SLP2": F4 part 1's (16 bytes: up to midi_ch) */
 typedef struct {
     uint32_t magic;
@@ -29,15 +31,17 @@ typedef struct {
     uint8_t seq_len;                     /* the pattern: 1..16 steps, the accented ones, each step's note (-1: a rest) */
     uint16_t seq_acc;
     int8_t seq_note[SPLFM_STEPS];
+    uint8_t sync;                        /* the clock: 0 INT, 1 OUT (sends MIDI clock), 2 IN (follows one; else its own) */
 } settings_t;
 static settings_t set;
 static uint8_t set_dirty;                /* changed since the last save: SAVE is lit */
 
 /* the engine's parameters that are global settings on the FM-1: a preset does not change them (they are put back
  * after each), turning one changes the settings (SAVE keeps them) */
-#define NGLOB 9u
+#define NGLOB 10u
 static const uint8_t GLOBALS[NGLOB] = {SPLFM_BPM, SPLFM_SWING, SPLFM_ARP_MODE, SPLFM_ARP_RATE, SPLFM_ARP_OCT,
-                                       SPLFM_ARP_GATE, SPLFM_MIDI_CH, SPLFM_SCALE, SPLFM_ROOT};
+                                       SPLFM_ARP_GATE, SPLFM_MIDI_CH, SPLFM_SCALE, SPLFM_ROOT,
+                                       SPLFM_SYNC};
 static int is_global(uint32_t id)
 {
     uint32_t i;
@@ -57,6 +61,7 @@ static float global_get(uint32_t id)
     case SPLFM_ARP_GATE: return (float)set.arp_gate / 100.0f;
     case SPLFM_SCALE: return (float)set.scale;
     case SPLFM_ROOT: return (float)set.root;
+    case SPLFM_SYNC: return (float)set.sync;
     default: return (float)set.midi_ch;
     }
 }
@@ -72,6 +77,7 @@ static void global_put(uint32_t id, float v)
     case SPLFM_ARP_GATE: set.arp_gate = b; break;
     case SPLFM_SCALE: set.scale = b; break;
     case SPLFM_ROOT: set.root = b; break;
+    case SPLFM_SYNC: set.sync = b; break;
     default: set.midi_ch = b; break;
     }
     set_dirty = 1;
@@ -139,12 +145,40 @@ static volatile int32_t sounding = -1;   /* the note the engine plays (-1: none 
 static float gain_now;                   /* glides to MASTER: no step at a block's edge */
 
 static volatile uint32_t midi_last, midi_last_port, midi_count;   /* the last message in (shown), and how many */
-static void midi_in(void)                    /* audio interrupt: the packets that came in */
+static uint32_t ck_frames;               /* the frames rendered so far (render) */
+static volatile uint32_t ck_at_frames, ck_at_fast;   /* the render's start: its frames, app_tick_fast's count then */
+static volatile uint32_t ck_fast;        /* app_tick_fast's count (10 kHz) */
+static uint32_t ck_r24;                  /* IN: the last render's start, on plat_ticks24 */
+static uint32_t ck_last_i, ck_quiet;     /* IN: the last tick's frame (whole), frames since it; */
+static float ck_last_f, ck_len;          /*     its fraction; a tick's length, smoothed (0: not yet) */
+static int ck_ext;                       /* IN: following */
+static volatile uint32_t ck_transport;   /* IN: Start / Stop counted (the UI's PLAY follows) */
+static volatile uint32_t ck_next_i;      /* OUT: the next tick's frame, whole and fraction */
+static volatile float ck_next_f;
+static volatile uint8_t ck_start, ck_stop;   /* OUT: Start owed before the next tick, Stop owed now */
+static volatile uint32_t ck_ble;         /* OUT: messages owed to Bluetooth (bit 0..7 ticks, 8 Start, 9 Stop) */
+
+static void clock_in_tick(uint32_t t24, uint32_t n);
+static void clock_out_phase(void);
+static void midi_in(uint32_t n)              /* audio interrupt: the packets that came in */
 {
     uint32_t pkt;
     int port;
     while (plat_midi_in(&pkt, &port)) {
         uint32_t st = (pkt >> 8) & 0xFFu, d1 = (pkt >> 16) & 0x7Fu, d2 = pkt >> 24;
+        if (st >= 0xF8u && st <= 0xFCu) {    /* the clock (IN: followed; else not) */
+            if (set.sync == 2u) {
+                if (st == 0xF8u)
+                    clock_in_tick(plat_midi_in_t24(), n);
+                else if (st == 0xFAu || st == 0xFBu || st == 0xFCu) {   /* Start, Continue (from the top), Stop */
+                    splfm_seq_run(&syn, 0);
+                    if (st != 0xFCu)
+                        splfm_seq_run(&syn, 1);
+                    ck_transport++;
+                }
+            }
+            continue;
+        }
         uint32_t ch = (uint32_t)(syn.p[SPLFM_MIDI_CH] + 0.5f);   /* (the MIDI channel: 0 OMNI) */
         if (st >= 0x80u && st < 0xF0u && ch && (st & 0x0Fu) != ch - 1u)   /* another channel's (not OMNI) */
             continue;
@@ -182,7 +216,15 @@ static void ev_drain(void)                   /* audio interrupt: the main loop's
             }
             break;
         case SEV_ARP: splfm_arp(&syn, (int32_t)a); break;
-        case SEV_SEQ: splfm_seq_run(&syn, (int)a); break;
+        case SEV_SEQ:
+            if (set.sync == 1u && !a != !syn.sq.on) {   /* OUT: Start before the first tick, or Stop */
+                if (a)
+                    clock_out_phase();
+                else
+                    ck_stop = 1;
+            }
+            splfm_seq_run(&syn, (int)a);
+            break;
         case SEV_STEP: splfm_seq_step(&syn, a & 0xFFu, (int32_t)b - 1, (int)(a >> 8 & 1u)); break;   /* (b: note + 1) */
         case SEV_LEN: splfm_seq_len(&syn, a); break;
         case SEV_PARAM: splfm_set(&syn, a, ev_v[r % NEV]); break;
@@ -205,13 +247,115 @@ static volatile uint32_t dsp_peak;        /* the heaviest 128-frame block since 
 static int16_t scope_ring[SCOPE_N] PLAT_POOL;
 static volatile uint32_t scope_w;
 
+/* ---------------------------------------------------------- MIDI clock --- */
+/* IN: each tick (F8) placed in the block at the time it came (plat_midi_in_t24: a block later than it came, the same
+ * each tick, so no jitter of the block's); its length measured, smoothed; Start / Continue / Stop play and stop the
+ * sequencer. No tick for 250 ms: the tempo's clock again. OUT: ticks at the tempo from app_tick_fast (10 kHz, on the
+ * audio's frames: the render's frame count and the ticks since it), Start before the first when PLAY starts the
+ * sequencer, Stop when it stops; to USB at once (plat_midi_rt), to Bluetooth from app_tick */
+static void clock_in_tick(uint32_t t24, uint32_t n)   /* render: an F8 */
+{
+    float at = (float)(int32_t)(t24 - ck_r24) * (44100.0f / 24000000.0f), d;
+    at = at < 0 ? 0 : at > (float)(n - 1u) ? (float)(n - 1u) : at;
+    d = (float)(int32_t)(ck_frames - ck_last_i) + at - ck_last_f;   /* (frames since the last) */
+    if (ck_ext && d > 4.0f)              /* (a tick's length, smoothed; the first after a pause: a new start) */
+        ck_len = ck_len > 0 && d < 4.0f * ck_len && d > 0.25f * ck_len ? ck_len + (d - ck_len) * 0.15f : d;
+    ck_last_i = ck_frames, ck_last_f = at;
+    ck_quiet = 0;
+    if (!ck_ext) {
+        ck_ext = 1;
+        splfm_ext(&syn, 1);
+    }
+    splfm_ext_tick(&syn, at, ck_len);
+    if (ck_len > 0) {                    /* the tempo for the synced LFOs and delay (to a tenth) */
+        float bpm = 44100.0f * 60.0f / (24.0f * ck_len);
+        bpm = (float)(int32_t)(bpm * 10.0f + 0.5f) / 10.0f;
+        if (bpm >= 40.0f && bpm <= 300.0f && (bpm - syn.p[SPLFM_BPM] > 0.15f || syn.p[SPLFM_BPM] - bpm > 0.15f))
+            splfm_set(&syn, SPLFM_BPM, bpm > 240.0f ? 240.0f : bpm);
+    }
+}
+static void clock_quiet(uint32_t n)       /* render: no tick for 250 ms, the tempo's clock again */
+{
+    if (!ck_ext)
+        return;
+    ck_quiet += n;
+    if (ck_quiet >= 11025u) {
+        ck_ext = 0;
+        ck_len = 0;
+        splfm_ext(&syn, 0);
+        splfm_set(&syn, SPLFM_BPM, global_get(SPLFM_BPM));
+    }
+}
+static void clock_out_phase(void)        /* render: OUT, the sequencer starting: the ticks from this block's first frame */
+{
+    uint32_t f = plat_lock();
+    ck_next_i = ck_frames, ck_next_f = 0;
+    ck_start = 1;
+    plat_unlock(f);
+}
+void app_tick_fast(void)                 /* 10 kHz: OUT's ticks, on time */
+{
+    uint32_t fast = ++ck_fast;
+    float d, len;
+    if (set.sync != 1u) {
+        ck_start = ck_stop = 0;
+        return;
+    }
+    if (ck_stop) {
+        ck_stop = 0;
+        plat_midi_rt(0xFC0Fu);         /* (cable 0, CIN F: one byte) */
+        ck_ble |= 1u << 9;
+    }
+    len = 44100.0f * 60.0f / (24.0f * syn.p[SPLFM_BPM]);
+    d = (float)(int32_t)(ck_at_frames - ck_next_i) + (float)(fast - ck_at_fast) * 4.41f - ck_next_f;
+    if (d < 0)
+        return;
+    if (d > 4.0f * len) {                /* (far behind: a stall, a tempo change: from now) */
+        ck_next_i = ck_at_frames, ck_next_f = (float)(fast - ck_at_fast) * 4.41f;
+    }
+    if (ck_start) {
+        ck_start = 0;
+        plat_midi_rt(0xFA0Fu);
+        ck_ble |= 1u << 8;
+    }
+    plat_midi_rt(0xF80Fu);
+    if ((ck_ble & 0xFFu) < 0xFFu)
+        ck_ble++;
+    ck_next_f += len;
+    while (ck_next_f >= 1.0f) {          /* (whole frames into the count: the fraction stays small) */
+        uint32_t w = (uint32_t)ck_next_f;
+        ck_next_i += w;
+        ck_next_f -= (float)w;
+    }
+}
+void app_tick(void)                      /* 1 kHz: OUT's messages to Bluetooth (its queue: not from the 10 kHz tick) */
+{
+    uint32_t b = ck_ble;
+    if (!b || !FM1B_BLE)
+        return;
+    ck_ble = 0;
+    if (b >> 8 & 1u)
+        plat_midi_send(0xFA0Fu, TO_BLE);
+    for (b &= 0x2FFu; b & 0xFFu; b--)
+        plat_midi_send(0xF80Fu, TO_BLE);
+    if (b >> 9 & 1u)
+        plat_midi_send(0xFC0Fu, TO_BLE);
+}
+
 void app_render(int32_t *lr, uint32_t n, uint32_t master_q12)
 {
     float l[SPLFM_BLOCK], r[SPLFM_BLOCK];
     float gain = (float)master_q12 / 4096.0f * 8388607.0f;   /* MASTER, read once a block; full scale 24-bit */
     uint32_t i, k;
+    {
+        uint32_t f = plat_lock();        /* (app_tick_fast reads the pair: together) */
+        ck_at_frames = ck_frames, ck_at_fast = ck_fast;
+        plat_unlock(f);
+    }
     ev_drain();
-    midi_in();
+    midi_in(n);
+    clock_quiet(n);
+    ck_r24 = plat_ticks24();
     for (k = 0; k < n; k += SPLFM_BLOCK) {   /* the browser's control rate: 128 frames (APP_BLOCK is 256) */
         uint32_t m = n - k < SPLFM_BLOCK ? n - k : SPLFM_BLOCK;
         float mono[SPLFM_BLOCK];
@@ -242,6 +386,7 @@ void app_render(int32_t *lr, uint32_t n, uint32_t master_q12)
         RING_PUBLISH();
         scope_w += m;
     }
+    ck_frames += n;
     sounding = syn.nheld ? syn.note : -1;
 }
 
@@ -260,6 +405,7 @@ static void settings_seq_defaults(void)  /* the scale off; the Lab's starter gro
     set.root = 0;
     set.seq_len = SPLFM_STEPS;
     set.seq_acc = 0x9111u;               /* (steps 1, 5, 9, 13, 16) */
+    set.sync = 2;                        /* IN: a DAW's clock followed when one comes */
     for (i = 0; i < SPLFM_STEPS; i++)
         set.seq_note[i] = DEMO[i];
 }
@@ -292,6 +438,10 @@ static void settings_load(void)          /* the saved settings, or the defaults 
         settings_seq_defaults();
         set.magic = SET_MAGIC;
         got = (int)sizeof set;
+    } else if (got == 36 && set.magic == SET_MAGIC3) {   /* part 2's: kept (its fields are the first 36 bytes) */
+        set.sync = 2;
+        set.magic = SET_MAGIC;
+        got = (int)sizeof set;
     }
     if (got == (int)sizeof set) {        /* (a pattern out of range: the starter one) */
         uint32_t i, bad = set.seq_len < 1u || set.seq_len > SPLFM_STEPS;
@@ -307,7 +457,7 @@ static void settings_load(void)          /* the saved settings, or the defaults 
         || set.octave < -2 || set.octave > 2 || set.preset >= NPRE || set.ble_off > 1u
         || set.palette >= 5u || set.bpm < 40u || set.bpm > 240u || set.swing > 50u || set.arp_mode > 3u
         || set.arp_rate > 5u || set.arp_oct < 1u || set.arp_oct > 4u || set.arp_gate < 5u || set.arp_gate > 100u
-        || set.midi_ch > 16u || set.scale > 5u || set.root > 11u)
+        || set.midi_ch > 16u || set.scale > 5u || set.root > 11u || set.sync > 2u)
         settings_defaults();
 }
 
@@ -344,6 +494,7 @@ static struct {
     uint8_t seq_play, seq_rec;           /* the sequencer plays (PLAY); step entry (REC on the SEQ page) */
     int8_t oct_before;                   /* the octave before OCT- or OCT+ went down (both together: a rest, unchanged) */
     int32_t knote[NKEYS];                /* the note each key sounds (the scale's) */
+    uint32_t transport, lit;             /* MIDI Start / Stop seen (ck_transport); the keys lit */
 } ui;
 
 static void text_cat(char *d, const char *s)
@@ -511,6 +662,11 @@ static void dsp_update(void)
 
 static uint32_t midi_out_ch(void) { return set.midi_ch ? set.midi_ch - 1u : 0u; }   /* (OMNI sends on 1) */
 
+static uint32_t key_lit(int32_t note)       /* the key a note sounds on, at this octave (none: 0) */
+{
+    int32_t k = note - 53 - 12 * set.octave;
+    return note >= 0 && k >= 0 && k < NKEYS ? 1u << k : 0u;
+}
 static void input(void)
 {
     uint32_t keys, btn = plat_buttons(), k;
@@ -623,12 +779,19 @@ static void input(void)
             app_say(ENC_NAME[k], t);
         }
     }
+    if (ui.transport != ck_transport) {      /* a MIDI Start or Stop: PLAY as the engine has it */
+        ui.transport = ck_transport;
+        ui.seq_play = (uint8_t)(syn.sq.on != 0);
+        app_say("MIDI", ui.seq_play ? "START" : "STOP");
+        ui.redraw = 1;
+    }
     if (keys != ui.keys || btn != ui.btn)
         ui.redraw = 1;
     ui.keys = keys;
     ui.btn = btn;
+    ui.lit = keys | key_lit(syn.pl.cur) | key_lit(syn.sq.cur);   /* (the arp's and the sequencer's notes light their keys) */
     plat_glow(1);                            /* the unlit buttons glow, readable in the dark */
-    plat_leds(btn | (set_dirty ? 1u << B_SAVE : 0u), keys);
+    plat_leds(btn | (set_dirty ? 1u << B_SAVE : 0u), ui.lit);
 }
 
 void app_input_only(void) { input(); }
@@ -778,6 +941,12 @@ int app_expect(const char *what, int *got)
         *got = (int)syn.pl.nheld;
     else if (!strcmp(what, "seq"))      /* the sequencer plays (the engine's) */
         *got = syn.sq.on;
+    else if (!strcmp(what, "keys_lit"))   /* the keys lit (bit k: key k), held or sounding the arp's or the sequencer's */
+        *got = (int)ui.lit;
+    else if (!strcmp(what, "clock_ext"))  /* following a MIDI clock */
+        *got = ck_ext;
+    else if (!strcmp(what, "bpm10"))     /* the engine's tempo, in tenths */
+        *got = (int)(syn.p[SPLFM_BPM] * 10.0f + 0.5f);
     else if (!strcmp(what, "seq_rec"))  /* step entry */
         *got = ui.seq_rec;
     else if (!strcmp(what, "seq_cur"))  /* the step on the SEQ page's knobs (1..16) */

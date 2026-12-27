@@ -338,6 +338,52 @@ wait 30
 tap SEQ
 wait 30
 expect page 0
+# the keys light for the arp's and the sequencer's notes (step 1: C4, key 8 at octave 0)
+tap PLAY
+wait 20
+expect keys_lit 128
+tap PLAY
+wait 200
+expect keys_lit 0
+# MIDI clock IN (the default): a DAW's Start, then its clock (21 ms: 119 BPM) plays the sequencer at its tempo; Stop;
+# no clock for 250 ms: the own tempo again
+listen
+midi FA 00 00
+clock 48 21
+expect clock_ext 1
+expect seq 1
+expect bpm10 >1150
+expect bpm10 <1240
+said MIDI START
+midi FC 00 00
+wait 30
+expect seq 0
+said MIDI STOP
+wait 400
+expect clock_ext 0
+expect bpm10 1200
+# MIDI clock OUT, on GLOBAL's K4: ticks at the tempo all the time, Start with PLAY, Stop
+tap GLO
+wait 30
+expect page 13
+turn K4 -1
+wait 30
+expect engine94 1000
+out
+tap PLAY
+wait 500
+expect clocks_out >20
+expect_out USB FA 00 00
+tap PLAY
+wait 30
+expect_out USB FC 00 00
+clock 24 21
+expect clock_ext 0
+turn K4 1
+wait 30
+expect engine94 2000
+tap HOME
+wait 30
 # Phase F2b: VOICE, OSC's second page (EDIT on OSC); EDIT again: the Play view
 midi 80 30 00
 wait 30

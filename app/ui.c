@@ -31,7 +31,7 @@ static const page_t PAGES[PG_N] = {
     {"LFO 2", "LFO 2", {SPLFM_LFO2_RATE, SPLFM_LFO2_SYNC, SPLFM_LFO2_SHAPE, SPLFM_LFO2_MODE}, {SPLFM_LFO2_DEST, SPLFM_LFO2_AMT}},
     {"SPACE", "CHORUS  REVERB  OTT", {SPLFM_CHORUS_MIX, SPLFM_REVERB_MIX, SPLFM_REVERB_SIZE, SPLFM_OTT},
      {SPLFM_DELAY_SYNC, SPLFM_CHORUS_RATE}},
-    {"GLO", "GLOBAL  TEMPO  MIDI", {SPLFM_BPM, SPLFM_SWING, SPLFM_MIDI_CH, -1}, {SPLFM_SCALE, SPLFM_ROOT}},
+    {"GLO", "GLOBAL  TEMPO  MIDI", {SPLFM_BPM, SPLFM_SWING, SPLFM_MIDI_CH, SPLFM_SYNC}, {SPLFM_SCALE, SPLFM_ROOT}},
     {"ARP", "ARPEGGIATOR", {SPLFM_ARP_RATE, SPLFM_ARP_OCT, SPLFM_ARP_GATE, SPLFM_SWING}, {SPLFM_ARP_MODE, -1}},
     {"SEQ", "STEP SEQUENCER", {-1, -1, -1, -1}, {-1, -1}},   /* (its knobs are the pattern's: seq_knob) */
 };
@@ -69,7 +69,7 @@ static const char *const P_LABEL[SPLFM_NPARAM] = {
     "SOURCE", "TARGET", "AMOUNT",
     "SYNC", "RATE", "SHAPE", "SYNC", "MODE", "TO", "AMT", "BPM", "GLIDE", "TIME",
     "CHORUS", "RATE", "REVERB", "SIZE", "OTT", "SYNC",
-    "SWING", "MODE", "RATE", "OCT", "GATE", "MIDI CH", "SCALE", "ROOT"};
+    "SWING", "MODE", "RATE", "OCT", "GATE", "MIDI CH", "SCALE", "ROOT", "CLOCK"};
 static uint32_t p_exp(uint32_t id)       /* knob travel is logarithmic (times, frequencies) */
 {
     return id == SPLFM_ATTACK || id == SPLFM_DECAY || id == SPLFM_RELEASE || id == SPLFM_LFO_RATE || id == SPLFM_CUTOFF ||
@@ -228,6 +228,7 @@ static void p_text(uint32_t id, float v, char *b)   /* params.ts fmt(), in the F
     case SPLFM_ARP_RATE: text_cat(b, SPLFM_ARP_RATE_NAMES[clamp(r, 0, 5)]); return;
     case SPLFM_SCALE: text_cat(b, SPLFM_SCALE_NAMES[clamp(r, 0, 5)]); return;
     case SPLFM_ROOT: text_cat(b, SPLFM_NOTE_NAMES[clamp(r, 0, 11)]); return;
+    case SPLFM_SYNC: text_cat(b, r == 1 ? "OUT" : r == 2 ? "IN" : "INT"); return;
     case SPLFM_ARP_OCT:
         int_text(clamp(r, 1, 4), t);
         text_cat(b, t);
@@ -690,9 +691,21 @@ static void disp_global(void)
     char t[16];
     float sw = pg.p[SPLFM_SWING], m = 0.5f + sw / 3.0f;
     uint32_t i;
-    int_text(iround(pg.p[SPLFM_BPM]), t);
+    if (ck_ext) {                        /* following a MIDI clock: its tempo, to a tenth */
+        int32_t b10 = iround(syn.p[SPLFM_BPM] * 10.0f);
+        char v[4];
+        int_text(b10 / 10, t);
+        text_cat(t, ".");
+        int_text(b10 % 10, v);
+        text_cat(t, v);
+    } else
+        int_text(iround(pg.p[SPLFM_BPM]), t);
     cv_text(DX + 14, DY + 22, &FONT_B, t, C_TXT);
     cv_text(DX + 16 + text_w(&FONT_B, t), DY + 26, &FONT_XS, "BPM", C_LBL);
+    {                                    /* the clock: whose it is */
+        const char *c = ck_ext ? "MIDI CLOCK IN" : set.sync == 1u ? "SENDING MIDI CLOCK" : set.sync == 2u ? "OWN  (FOLLOWS MIDI CLOCK)" : "OWN";
+        cv_text(DX + VW - 8 - text_w(&FONT_XS, c), DY + 26, &FONT_XS, c, ck_ext || set.sync == 1u ? C_CYAN : C_LBL2);
+    }
     for (i = 0; i < 16u; i++) {          /* a bar: 16 16ths; each 8th's second one at m of the way */
         float x = ((float)(i / 2u) + (i & 1u ? m : 0.0f)) / 8.0f;
         int32_t px = DX + 14 + (int32_t)(x * 190.0f), h = i % 4u == 0u ? 14 : 8;
@@ -1587,7 +1600,8 @@ static void draw_intro(uint32_t ms)      /* the whole screen, in two strips */
 static int ui_live(void)                 /* a display that moves by itself: redrawn about 30 times a second */
 {
     return pg.page == PG_PLAY || pg.page == PG_LFO || pg.page == PG_LFO2 || pg.page == PG_VOICE || pg.page == PG_SPACE ||
-           (pg.page == PG_SEQ && ui.seq_play);   /* (the playhead) */
+           (pg.page == PG_SEQ && ui.seq_play) ||   /* (the playhead) */
+           (pg.page == PG_GLOBAL && ck_ext);       /* (an outside clock's tempo) */
 }
 
 static void ui_init(void)              /* (every start: the host simulator's reboot keeps the statics) */

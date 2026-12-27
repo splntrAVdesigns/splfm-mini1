@@ -58,7 +58,7 @@ page's two switches on SELECT and ALGO.
 | MOD ENV | ENV twice | The MOD ENV's curve (upside down for a negative amount) and where it goes | Attack, decay, sustain, release | Target · amount |
 | MATRIX | LFO three times | The 8 slots: source > target, and each amount as a bar from the middle; the slot on the knobs is framed | The slot's source, target, amount · – | Slot · – |
 | SPACE | FX three times | The reverb's tail to scale (its height the mix, its length the size, the chorus's sway on it), OTT's three bands' gains live, and the delay's note value when synced | Chorus, reverb, size, OTT | Delay sync · chorus rate |
-| GLOBAL | GLO | The tempo, and a bar of 16ths as the swing places them | Tempo, swing, MIDI channel, – | Scale · root |
+| GLOBAL | GLO | The tempo (a MIDI clock's, when it follows one), whose clock it is, and a bar of 16ths as the swing places them | Tempo, swing, MIDI channel, clock | Scale · root |
 | ARP | GLO twice | The arp's order over a chord, step by step, each as long as its gate; its state | Rate, octaves, gate, swing | Mode · – |
 | SEQ | SEQ | The pattern's 16 steps by pitch (accents bright, rests as dashes), the playhead, the step on the knobs; its state | Step, note, accent, length | – |
 | FILTER | FX twice | The filter's response, its cutoff marked, and dotted lines where key tracking moves it an octave either way | Cutoff, res, filter drive, key tracking | Type (LP 12, LP 24, BP, HP, NOTCH) · – |
@@ -139,6 +139,7 @@ The warp's amount is K4 on the VOICE page.
 - **Step entry:** on the SEQ page, press **REC**. Each key you press fills the next step and moves on (it sounds too); press it hard to accent the step. **SEL**, or **OCT−** and **OCT+** together, puts a rest. Press REC again to finish. It starts at step 1 and wraps at the length; steps you don't reach keep their notes.
 - Steps hold any note. With a scale on (GLOBAL), the keys fill steps with its notes.
 - The pattern and its length are kept with SAVE. The footer shows SEQ while it plays, and REC during step entry.
+- The keys light up for the notes the arp and the sequencer play (those in the keys' range at the current octave), so you can see the pattern as it runs.
 
 ![The GLOBAL page: 120 BPM, swing 10 %](img/screen-global.png "The GLOBAL page")
 
@@ -225,6 +226,11 @@ To connect SPLFM to a Bluetooth MIDI device, such as a keyboard or a controller,
 pairing or advertising mode. Then press REC, and the screen says BLE SCANNING. Turn ALGORITHM to pick the device
 by its name, and press REC again to connect. DEV in the header lights while it's connected, and the bottom line
 shows the last message it sent. To disconnect, press REC once more.
+
+**MIDI clock.** CLOCK, K4 on the GLOBAL page, sets whose tempo the arp and the sequencer follow:
+- **IN** (the default): a MIDI clock coming in, from a DAW or another instrument, over USB, Bluetooth or the TRS jack. The arp, the sequencer, the synced LFOs and the delay follow its tempo, and the GLOBAL page shows it to a tenth of a BPM with MIDI CLOCK IN. Start and Continue start the pattern from step 1, and Stop stops it. With no clock for a quarter of a second, the FM-1 goes back to its own tempo.
+- **OUT**: the FM-1 sends MIDI clock at its tempo, all the time, over USB and Bluetooth. PLAY sends Start before the pattern's first step, and Stop when it stops. In your DAW, set the FM-1's port as the clock source.
+- **INT**: its own tempo; no clock is sent, and an incoming one is ignored.
 
 The keys sense how hard you play them, with no change to the FM-1. The 20 lowest keys
 (F3 to C5) give velocity and pressure. The top seven give velocity only.
