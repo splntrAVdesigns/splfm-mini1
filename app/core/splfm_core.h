@@ -142,6 +142,7 @@ typedef struct {
     float tfade;                         /* the voices' level through a table change (1 = up) */
     splfm_wt_t sine[SPLFM_WT_SIZE + 1u]; /* a sine of its own (the sub's: the bank's tables do not start on one) */
     float side[SPLFM_BLOCK];             /* this block's side signal (the unison's stereo spread), for splfm_fx */
+    splfm_real scr_pm[SPLFM_BLOCK], scr_env[SPLFM_BLOCK];   /* a voice's span: its phase modulation and envelope a sample */
     uint32_t side_pos, side_on;
     /* the fx: drive, ping-pong delay, output */
     float drive_k, drive_norm;           /* tanh(k x) / tanh(k), k = 1 + 24 drive */

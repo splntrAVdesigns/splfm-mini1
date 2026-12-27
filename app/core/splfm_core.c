@@ -765,48 +765,67 @@ static real sat(real x)
     return x * (27 + x * x) / (27 + 9 * x * x);
 }
 
-/* the voice's filter on n samples in place, its two stages' states st[0..3]: 1 if they went non-finite */
+/* the voice's filter on n samples in place, its two stages' states st[0..3]: 1 if they went non-finite. The drive and
+ * LP24's first stage run as passes of their own, and each type has its own loop: no branches a sample */
+#define SVF_LOOP(OUT)                                       \
+    for (i = 0; i < n; i++) {                               \
+        real in = x[i], v3, v1, v2;                         \
+        v3 = in - s1;                                       \
+        v1 = a1 * s0 + a2 * v3;                             \
+        v2 = s1 + a2 * s0 + a3 * v3;                        \
+        s0 = 2 * v1 - s0;                                   \
+        s1 = 2 * v2 - s1;                                   \
+        FLUSH(s0);                                          \
+        FLUSH(s1);                                          \
+        x[i] = (float)(OUT);                                \
+    }
 static int vfilter(float *x, uint32_t n, real *st, const span_t *c, real a1, real a2, real a3)
 {
     uint32_t i;
-    real kk = c->kk;
-    for (i = 0; i < n; i++) {
-        real in = x[i], v3, v1, v2, y;
-        if (c->fdrive > 0)
-            in = sat(in * c->fdg) * c->fdm;
-        if (c->ftype == 1) {             /* LP24: a plain stage, then the resonant one */
-            real w3 = in - st[3], w1 = c->b1 * st[2] + c->b2 * w3, w2 = st[3] + c->b2 * st[2] + c->b3 * w3;
-            st[2] = 2 * w1 - st[2];
-            st[3] = 2 * w2 - st[3];
-            FLUSH(st[2]);
-            FLUSH(st[3]);
-            in = w2;
-        }
-        v3 = in - st[1];
-        v1 = a1 * st[0] + a2 * v3;
-        v2 = st[1] + a2 * st[0] + a3 * v3;
-        st[0] = 2 * v1 - st[0];
-        st[1] = 2 * v2 - st[1];
-        FLUSH(st[0]);
-        FLUSH(st[1]);
-        switch (c->ftype) {
-        case 2: y = kk * v1; break;                  /* BP, its peak at 1 */
-        case 3: y = in - kk * v1 - v2; break;        /* HP */
-        case 4: y = in - kk * v1; break;             /* NOTCH */
-        default: y = v2; break;                      /* LP12 (the website's), LP24 */
-        }
-        x[i] = (float)y;
+    real kk = c->kk, s0 = st[0], s1 = st[1];
+    if (c->fdrive > 0) {
+        real g = c->fdg, m = c->fdm;
+        for (i = 0; i < n; i++)
+            x[i] = (float)(sat(x[i] * g) * m);
     }
+    if (c->ftype == 1) {                 /* LP24: a plain stage first */
+        real b1 = c->b1, b2 = c->b2, b3 = c->b3, s2 = st[2], s3 = st[3];
+        for (i = 0; i < n; i++) {
+            real w3 = x[i] - s3, w1 = b1 * s2 + b2 * w3, w2 = s3 + b2 * s2 + b3 * w3;
+            s2 = 2 * w1 - s2;
+            s3 = 2 * w2 - s3;
+            FLUSH(s2);
+            FLUSH(s3);
+            x[i] = (float)w2;
+        }
+        st[2] = s2;
+        st[3] = s3;
+    }
+    switch (c->ftype) {
+    case 2: SVF_LOOP(kk * v1) break;                /* BP, its peak at 1 */
+    case 3: SVF_LOOP(in - kk * v1 - v2) break;      /* HP */
+    case 4: SVF_LOOP(in - kk * v1) break;           /* NOTCH */
+    default: SVF_LOOP(v2) break;                    /* LP12 (the website's), LP24 */
+    }
+    st[0] = s0;
+    st[1] = s1;
     if (bad(st[0]) || bad(st[1]) || bad(st[2]) || bad(st[3])) {
         st[0] = st[1] = st[2] = st[3] = 0;
         return 1;
     }
     return 0;
 }
+#undef SVF_LOOP
 
 static void voice_one(splfm_t *s, splfm_voice_t *v, const span_t *c, float *mid, float *side, uint32_t n, int first)
 {
     float vm[SPLFM_BLOCK], vs[SPLFM_BLOCK];
+    real *pmv = s->scr_pm, *envv = s->scr_env;
+#ifdef SPLFM_REF
+    real am[SPLFM_BLOCK], as[SPLFM_BLOCK];   /* (the reference's sums in double, as a sample at a time) */
+#else
+    float *am = vm, *as = vs;
+#endif
     real a1 = c->a1, a2 = c->a2, a3 = c->a3;
     const real sr = s->sr;
     const float *p = s->p;
@@ -833,9 +852,9 @@ static void voice_one(splfm_t *s, splfm_voice_t *v, const span_t *c, float *mid,
     gain = c->gain * v->vel * K(0.55) * WT_SCALE * c->ug;   /* (the int16 tables' scale folded in) */
     subn_begin(s, v, c, f, &sn);         /* the sub and the noise (none when off: MONO as the website) */
 
+    /* the envelopes and the modulator, a sample at a time (one a note: its copies share them) */
     for (i = 0; i < n; i++) {
-        real mod, idx, pm, acc = 0, sd = 0;
-        /* envelopes */
+        real mod, idx;
         if (v->stage == 1) {
             v->env += c->attack_inc;
             if (v->env >= 1) {
@@ -854,50 +873,69 @@ static void voice_one(splfm_t *s, splfm_voice_t *v, const span_t *c, float *mid,
         v->mod_env *= v->stage == 3 ? c->rel_coef : c->mod_decay_coef;
         FLUSH(v->env);
         FLUSH(v->mod_env);
-
-        /* the modulator: a sine with self-feedback (one a note: its copies share it) */
+        envv[i] = v->env;
+        /* the modulator: a sine with self-feedback */
         mod = R_SIN(2 * R_PI * PH(v->mod_phase) + c->fb * v->mod_prev);
         v->mod_prev = mod;
         idx = c->index * (1 - c->openv + c->openv * v->mod_env);
-        pm = mod * idx * K(0.16);
-
-        /* the carrier's copies: the phase-modulated wavetable, between frames and samples (the index clamped: a tiny
-         * negative phase can round to 1.0, Sprint 3e) */
-        for (u = 0; u < c->nu; u++) {
-            real ph = PH(v->phase[u]), pos, fr, va, vb, x;
-            int32_t j;
-            if (c->warp == 1) {          /* sync: restarts wk times a cycle */
-                ph *= c->wk;
-                ph -= R_FLOOR(ph);
-            } else if (c->warp) {        /* bend: p / (p + (1 - p) k) */
-                ph = ph / (ph + (1 - ph) * c->wk);
-            }
-            ph += pm;
-            ph -= R_FLOOR(ph);
-            pos = ph * SIZE;
-            j = (int32_t)pos;
-            if (j >= (int32_t)SIZE)
-                j = (int32_t)SIZE - 1;
-            if (j < 0)
-                j = 0;
-            fr = pos - j;
-            va = tA[j] + (tA[j + 1] - tA[j]) * fr;
-            vb = tB[j] + (tB[j + 1] - tB[j]) * fr;
-            x = (va + (vb - va) * c->ff) * v->env * gain;
-            if (u == 0)
-                acc = x;
-            else
-                acc += x;
-            sd += x * c->pan[u];
-            ph_step(&v->phase[u], inc[u]);
-        }
-        if (sn.on)
-            acc += subn_sample(s, v, c, &sn) * v->env;
-        vm[i] = (float)acc;
-        if (c->side)
-            vs[i] = (float)sd;
+        pmv[i] = mod * idx * K(0.16);
         ph_step(&v->mod_phase, mod_inc);
     }
+
+    /* the carrier's copies, each through the span in turn (its warp and the spread chosen once a copy, not a sample):
+     * the phase-modulated wavetable, between frames and samples. The sums run in the same order as a sample at a
+     * time, so the sound is the same to the bit. (The index's one unsigned test: a tiny negative phase can round to
+     * 1.0, Sprint 3e, and a non-finite one lands anywhere) */
+#define COPY_LOOP(WARP)                                                         \
+    for (i = 0; i < n; i++) {                                                   \
+        real ph = PH(ph_), pos, fr, va, vb, x;                                  \
+        int32_t j;                                                              \
+        WARP                                                                    \
+        ph += pmv[i];                                                           \
+        ph -= R_FLOOR(ph);                                                      \
+        pos = ph * SIZE;                                                        \
+        j = (int32_t)pos;                                                       \
+        if ((uint32_t)j >= SIZE)                                                \
+            j = j < 0 ? 0 : (int32_t)SIZE - 1;                                  \
+        fr = pos - j;                                                           \
+        va = tA[j] + (tA[j + 1] - tA[j]) * fr;                                  \
+        vb = tB[j] + (tB[j + 1] - tB[j]) * fr;                                  \
+        x = (va + (vb - va) * ff) * envv[i] * gain;                             \
+        if (u == 0)                                                             \
+            am[i] = x;                                                          \
+        else                                                                    \
+            am[i] += x;                                                         \
+        if (spr)                                                                \
+            as[i] += x * pan;                                                   \
+        ph_step(&ph_, iu);                                                      \
+    }
+    if (c->side)
+        for (i = 0; i < n; i++)
+            as[i] = 0;
+    for (u = 0; u < c->nu; u++) {
+        pinc_t ph_ = v->phase[u], iu = inc[u];
+        const real ff = c->ff, pan = c->pan[u], wk = c->wk;
+        const int spr = c->side;
+        if (c->warp == 1) {
+            COPY_LOOP(ph *= wk; ph -= (real)(int32_t)ph;)  /* sync: restarts wk times a cycle (ph >= 0: truncation is its floor) */
+        } else if (c->warp) {
+            COPY_LOOP(ph = ph / (ph + (1 - ph) * wk);)     /* bend: p / (p + (1 - p) k) */
+        } else {
+            COPY_LOOP(;)
+        }
+        v->phase[u] = ph_;
+    }
+#undef COPY_LOOP
+    if (sn.on)
+        for (i = 0; i < n; i++)
+            am[i] += subn_sample(s, v, c, &sn) * envv[i];
+#ifdef SPLFM_REF
+    for (i = 0; i < n; i++) {
+        vm[i] = (float)am[i];
+        if (c->side)
+            vs[i] = (float)as[i];
+    }
+#endif
     if (c->ktrack > 0) {                 /* the cutoff follows the note (C4 the centre) */
         real fc = c->fc * R_EXP2(c->ktrack * R_LOG2F(f / K(261.63)));
         fc = fc < 30 ? 30 : fc > sr * K(0.45) ? sr * K(0.45) : fc;
