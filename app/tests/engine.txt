@@ -1,7 +1,7 @@
 # Phase F2a: the SPLFM engine (splfm-core). Every factory preset sounds through the FM-1's render, never clips
 # past full scale (the safety limiter), and goes quiet after its release; the keys' octave and MIDI pitch bend reach
 # the engine. Run by tests/run_tests.sh:
-#   app/build/host/splfm_host app/tests/engine.txt app/build/scenarios
+#   app/build/host/splfm-mini1_host app/tests/engine.txt app/build/scenarios
 wait 600
 expect preset 0
 # 01 Init

@@ -1,7 +1,7 @@
-# SPLFM (pre-alpha)
+# SPLFM-MINI1 (pre-alpha)
 
-SPLFM is the wavetable + FM synth from the SPLNTR Lab, as firmware for the M-VAVE FM-1. **This pre-alpha build plays
-the SPLFM engine**, the same one as SPLFM Mini on the Lab page, with its ten factory presets, and the FM-1 edits it:
+SPLFM-MINI1 is the FM wavetable synth from the SPLNTR Lab, as firmware for the M-VAVE FM-1. **This pre-alpha build plays
+the SPLFM-MINI1 engine**, the same one as on the Lab page, with its ten factory presets, and the FM-1 edits it:
 the Lab's five pages (OSC, FM, ENV, LFO, FX) on the knobs, and a Play view with a live oscilloscope. On the FM-1 it
 also plays chords (POLY, 4 notes, or ECO, 8) and unison, with three templates to start from.
 

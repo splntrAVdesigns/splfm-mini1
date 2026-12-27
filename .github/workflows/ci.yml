@@ -47,8 +47,8 @@ jobs:
           PYTHON: ${{ github.workspace }}/base/.venv/bin/python
         run: |
           ./build.sh
-          ls -l app/build/splfm.fwsc app/build/splfm.bin
-          sha256sum app/build/splfm.fwsc | tee app/build/splfm.fwsc.sha256
+          ls -l app/build/splfm-mini1.fwsc app/build/splfm-mini1.bin
+          sha256sum app/build/splfm-mini1.fwsc | tee app/build/splfm-mini1.fwsc.sha256
 
       - name: Host tests (simulator, update path)
         env:
@@ -59,9 +59,9 @@ jobs:
         with:
           name: splfm-fwsc-${{ github.sha }}
           path: |
-            app/build/splfm.fwsc
-            app/build/splfm.fwsc.sha256
-            app/build/splfm.bin
+            app/build/splfm-mini1.fwsc
+            app/build/splfm-mini1.fwsc.sha256
+            app/build/splfm-mini1.bin
             app/build/firmware.json
           if-no-files-found: error
 
