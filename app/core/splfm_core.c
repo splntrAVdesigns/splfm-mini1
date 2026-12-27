@@ -337,6 +337,8 @@ const splfm_param_t SPLFM_PARAMS[SPLFM_NPARAM] = {
     {"glideMode", 0, 2, 0, 1},        {"glideTime", 0.005f, 2, 0.1f, 0},
     {"chorusMix", 0, 1, 0, 0},        {"chorusRate", 0.05f, 5, 0.6f, 0}, {"reverbMix", 0, 1, 0, 0},
     {"reverbSize", 0, 1, 0.5f, 0},    {"ott", 0, 1, 0, 0},           {"delaySync", 0, SPLFM_NSYNC - 1, 0, 1},
+    {"swing", 0, 0.5f, 0, 0},         {"arpMode", 0, 3, 0, 1},       {"arpRate", 0, 5, 3, 1},
+    {"arpOct", 1, 4, 1, 1},           {"arpGate", 0.05f, 1, 0.8f, 0}, {"midiCh", 0, 16, 0, 1},
 };
 const char *const SPLFM_MT_NAMES[SPLFM_NMT] = {"PITCH", "WT POS", "FM AMT", "FM FB", "CUTOFF",
                                                "RES",   "LEVEL",  "WARP",   "SUB",   "NOISE"};
@@ -436,6 +438,9 @@ void splfm_init(splfm_t *s, float sr, const splfm_wt_t *wt, int16_t *dl, int16_t
     }
     s->sr = sr;
     s->wt = wt;
+    s->pl.cur = -1;                      /* (the player: no arp note, none ending) */
+    s->pl.off_in = -1;
+    s->pl.rng = 0x2F6B0D3Bu;
     for (i = 0; i < SPLFM_NPARAM; i++)
         s->p[i] = SPLFM_PARAMS[i].def;
     smooth_snap(s);
@@ -616,6 +621,9 @@ void splfm_note_off(splfm_t *s, int32_t note)
 void splfm_all_off(splfm_t *s)
 {
     s->nheld = 0;
+    s->pl.nphys = s->pl.nheld = 0;       /* (the player's keys and the arp's chord, latched or not) */
+    s->pl.cur = -1;
+    s->pl.off_in = -1;
     release_all(s);
 }
 
@@ -1731,13 +1739,212 @@ void splfm_fx(splfm_t *s, const float *mono, float *l, float *r, uint32_t n)
         }
 }
 
+/* ---- the player: keys, the arp, its clock ---- */
+const char *const SPLFM_ARP_MODE_NAMES[4] = {"UP", "DOWN", "UP-DN", "RAND"};
+const char *const SPLFM_ARP_RATE_NAMES[6] = {"1/4", "1/8", "1/8T", "1/16", "1/16T", "1/32"};
+static const uint8_t ARP_TICKS[6] = {24, 12, 8, 6, 4, 3};
+static void list_rm(int32_t *n_, float *v_, uint32_t *cnt, int32_t note)
+{
+    uint32_t i, j;
+    for (i = 0; i < *cnt; i++)
+        if (n_[i] == note) {
+            for (j = i + 1u; j < *cnt; j++)
+                n_[j - 1u] = n_[j], v_[j - 1u] = v_[j];
+            (*cnt)--;
+            return;
+        }
+}
+static void list_add(int32_t *n_, float *v_, uint32_t *cnt, int32_t note, float vel)
+{
+    list_rm(n_, v_, cnt, note);
+    if (*cnt == SPLFM_MAX_HELD)          /* full: the oldest goes */
+        list_rm(n_, v_, cnt, n_[0]);
+    n_[*cnt] = note, v_[*cnt] = vel;
+    (*cnt)++;
+}
+static void arp_stop_note(splfm_t *s)
+{
+    if (s->pl.cur >= 0)
+        splfm_note_off(s, s->pl.cur);
+    s->pl.cur = -1;
+    s->pl.off_in = -1;
+}
+static void clock_reset(splfm_t *s)      /* from the top: the next tick now */
+{
+    s->pl.pos = 0;
+    s->pl.k = 0;
+    s->pl.tick = 0;
+    s->pl.count = 0;
+}
+void splfm_key(splfm_t *s, int32_t note, float vel, int down)
+{
+    if (down)
+        list_add(s->pl.phys, s->pl.phys_v, &s->pl.nphys, note, vel);
+    else
+        list_rm(s->pl.phys, s->pl.phys_v, &s->pl.nphys, note);
+    if (!s->pl.arp) {
+        if (down)
+            splfm_note_on(s, note, vel);
+        else
+            splfm_note_off(s, note);
+        return;
+    }
+    if (down) {
+        if (s->pl.arp == 2 && s->pl.nphys == 1u)   /* LATCH: a new chord when every key was up */
+            s->pl.nheld = 0;
+        if (s->pl.nheld == 0u)               /* the first note: the clock from the top, the note now */
+            clock_reset(s);
+        list_add(s->pl.held, s->pl.held_v, &s->pl.nheld, note, vel);
+    } else if (s->pl.arp == 1) {
+        list_rm(s->pl.held, s->pl.held_v, &s->pl.nheld, note);
+        if (s->pl.nheld == 0u)
+            arp_stop_note(s);
+    }
+}
+void splfm_arp(splfm_t *s, int32_t state)
+{
+    uint32_t i;
+    int32_t was = s->pl.arp;
+    state = state < 0 ? 0 : state > 2 ? 2 : state;
+    if (state == was)
+        return;
+    s->pl.arp = state;
+    if (was == 0) {                      /* on: the keys held stop sounding, and the arp plays them */
+        for (i = 0; i < s->pl.nphys; i++)
+            splfm_note_off(s, s->pl.phys[i]);
+        s->pl.nheld = 0;
+        for (i = 0; i < s->pl.nphys; i++)
+            list_add(s->pl.held, s->pl.held_v, &s->pl.nheld, s->pl.phys[i], s->pl.phys_v[i]);
+        clock_reset(s);
+    } else if (state == 0) {             /* off: the arp's note ends; the keys still down play again */
+        arp_stop_note(s);
+        s->pl.nheld = 0;
+        for (i = 0; i < s->pl.nphys; i++)
+            splfm_note_on(s, s->pl.phys[i], s->pl.phys_v[i]);
+    } else if (state == 1) {             /* latch off: only the keys still down */
+        s->pl.nheld = 0;
+        for (i = 0; i < s->pl.nphys; i++)
+            list_add(s->pl.held, s->pl.held_v, &s->pl.nheld, s->pl.phys[i], s->pl.phys_v[i]);
+        if (!s->pl.nheld)
+            arp_stop_note(s);
+    }
+}
+static float tick_len(const splfm_t *s) { return s->sr * 60.0f / (s->p[SPLFM_BPM] * 24.0f); }
+/* tick k of an 8th (0..11): when it falls, in samples from the 8th's start (the Lab's swingOffset: the 8th warped
+ * piecewise-linearly so its off-beat 16th lands up to a third of a 16th late; no tick overtakes the next) */
+static float tick_at(const splfm_t *s, int32_t k, float dur)
+{
+    float sw = s->p[SPLFM_SWING], p = (float)k / 12.0f, m = 0.5f + sw / 3.0f;
+    float w = p < 0.5f ? p / 0.5f * m : m + (p - 0.5f) / 0.5f * (1.0f - m);
+    return w * 12.0f * dur;
+}
+static void arp_step(splfm_t *s)         /* the arp's next note (the Lab's arpPick, over ARP_OCT octaves) */
+{
+    int32_t sorted[SPLFM_MAX_HELD];
+    float vel[SPLFM_MAX_HELD];
+    uint32_t n = s->pl.nheld, i, j, octs = (uint32_t)iround(clampf(s->p[SPLFM_ARP_OCT], 1, 4)), len, c, idx;
+    int32_t mode = iround(s->p[SPLFM_ARP_MODE]);
+    arp_stop_note(s);
+    if (!n)
+        return;
+    for (i = 0; i < n; i++)              /* by pitch */
+        sorted[i] = s->pl.held[i], vel[i] = s->pl.held_v[i];
+    for (i = 1; i < n; i++)
+        for (j = i; j > 0 && sorted[j - 1u] > sorted[j]; j--) {
+            int32_t t = sorted[j];
+            float tv = vel[j];
+            sorted[j] = sorted[j - 1u], vel[j] = vel[j - 1u];
+            sorted[j - 1u] = t, vel[j - 1u] = tv;
+        }
+    len = n * octs, c = s->pl.count++;
+    switch (mode) {
+    case 1: idx = len - 1u - c % len; break;
+    case 2:
+        if (len == 1u) {
+            idx = 0;
+        } else {
+            uint32_t cyc = 2u * len - 2u, q = c % cyc;
+            idx = q < len ? q : cyc - q;
+        }
+        break;
+    case 3: {
+        uint32_t x = s->pl.rng ? s->pl.rng : 0x9E3779B9u;
+        x ^= x << 13, x ^= x >> 17, x ^= x << 5;
+        s->pl.rng = x;
+        idx = (x >> 8) % len;
+        break;
+    }
+    default: idx = c % len; break;
+    }
+    {
+        int32_t note = sorted[idx % n] + 12 * (int32_t)(idx / n);
+        if (note > 127)
+            note = 127;
+        s->pl.cur = note;
+        splfm_note_on(s, note, vel[idx % n]);
+        s->pl.off_in = clampf(s->p[SPLFM_ARP_GATE], 0.05f, 1) *
+                       (float)ARP_TICKS[iround(clampf(s->p[SPLFM_ARP_RATE], 0, 5))] * tick_len(s);
+    }
+}
+/* the clock's next event, in samples from now (a tick or the arp's note ending), or n when none falls in the block */
+static uint32_t clock_next(const splfm_t *s, uint32_t n, float dur)
+{
+    float t = s->pl.running ? tick_at(s, s->pl.k, dur) - s->pl.pos : (float)n;
+    if (s->pl.off_in >= 0 && s->pl.off_in < t)
+        t = s->pl.off_in;
+    if (t <= 0)
+        return 0;
+    return t >= (float)n ? n : (uint32_t)t + ((float)(uint32_t)t < t);
+}
+static void clock_go(splfm_t *s, uint32_t m, float dur)   /* m samples on; then what falls due */
+{
+    if (s->pl.off_in >= 0) {
+        s->pl.off_in -= (float)m;
+        if (s->pl.off_in <= 0)
+            arp_stop_note(s);
+    }
+    if (!s->pl.running)
+        return;
+    s->pl.pos += (float)m;
+    while (tick_at(s, s->pl.k, dur) <= s->pl.pos) {
+        uint32_t rt = ARP_TICKS[iround(clampf(s->p[SPLFM_ARP_RATE], 0, 5))];
+        if (s->pl.tick % rt == 0u)
+            arp_step(s);
+        s->pl.tick++;
+        if (++s->pl.k == 12) {           /* the next 8th: its own count from 0 (the floats stay small) */
+            s->pl.k = 0;
+            s->pl.pos -= 12.0f * dur;
+        }
+    }
+}
+void splfm_play(splfm_t *s, float *mono, uint32_t n)
+{
+    float dur = tick_len(s);
+    uint32_t done = 0, guard = 0;
+    splfm_voice_begin(s);
+    s->pl.running = s->pl.arp && s->pl.nheld;
+    if (!s->pl.running && s->pl.off_in < 0) {   /* nothing on the clock: one span (the same as splfm_process) */
+        splfm_voice_render(s, mono, n);
+        return;
+    }
+    while (done < n && guard++ < 64u) {
+        uint32_t m = clock_next(s, n - done, dur);
+        if (m)
+            splfm_voice_render(s, mono + done, m);
+        clock_go(s, m, dur);
+        done += m;
+        s->pl.running = s->pl.arp && s->pl.nheld;
+    }
+    if (done < n)                        /* (never, but a block is always whole) */
+        splfm_voice_render(s, mono + done, n - done);
+}
+
 void splfm_process(splfm_t *s, float *l, float *r, uint32_t n)
 {
     float mono[SPLFM_BLOCK];
     while (n) {
         uint32_t m = n < SPLFM_BLOCK ? n : SPLFM_BLOCK;
-        splfm_voice_begin(s);
-        splfm_voice_render(s, mono, m);
+        splfm_play(s, mono, m);
         splfm_fx(s, mono, l, r, m);
         l += m;
         r += m;

@@ -993,6 +993,105 @@ static void test_fx(void)
     }
 }
 
+/* the player: the arp on its clock (a sample at a time, so each note's start is exact) */
+static uint32_t arp_run(uint32_t samples, int32_t *notes, uint32_t *at, uint32_t max, uint32_t *offs)
+{
+    static float l[1], r[1];
+    uint32_t i, n = 0, prev_on = 0;
+    int32_t prev = -1;
+    for (i = 0; i < samples; i++) {
+        splfm_process(&s, l, r, 1);
+        if (s.pl.cur >= 0 && (s.pl.cur != prev || !prev_on)) {
+            if (n < max)
+                notes[n] = s.pl.cur, at[n] = i;
+            n++;
+        }
+        if (offs && prev_on && s.pl.cur < 0 && n && n <= max)
+            offs[n - 1u] = i;
+        prev_on = s.pl.cur >= 0;
+        prev = s.pl.cur;
+    }
+    return n;
+}
+static void arp_patch(void)
+{
+    fresh();
+    splfm_set(&s, SPLFM_VOICES, 1);
+    splfm_arp(&s, 1);
+}
+static void test_arp(void)
+{
+    int32_t nt[32];
+    uint32_t at[32], off[32], n, i;
+    const double step = 44100.0 * 60 / 120 / 4;   /* a 16th at 120 BPM: 5512.5 samples */
+
+    /* UP at 1/16: the chord in turn, a 16th apart; each note 0.8 of a step long */
+    arp_patch();
+    splfm_key(&s, 67, 1, 1), splfm_key(&s, 60, 1, 1), splfm_key(&s, 64, 1, 1);
+    n = arp_run(30000, nt, at, 32, off);
+    CHECK(n >= 5 && nt[0] == 60 && nt[1] == 64 && nt[2] == 67 && nt[3] == 60, "ARP UP: %d %d %d %d", nt[0], nt[1],
+          nt[2], nt[3]);
+    for (i = 1; i < 5; i++)
+        CHECK(fabs((double)at[i] - step * i) <= 1.0, "ARP UP: note %u at %u, not %g", i, at[i], step * i);
+    CHECK(fabs((double)(off[0] - at[0]) - 0.8 * step) <= 1.0, "ARP gate: %u samples, not %g", off[0] - at[0], 0.8 * step);
+
+    /* DOWN; UP-DOWN over 2 octaves (no repeated ends) */
+    arp_patch();
+    splfm_set(&s, SPLFM_ARP_MODE, 1);
+    splfm_key(&s, 60, 1, 1), splfm_key(&s, 64, 1, 1);
+    n = arp_run(12000, nt, at, 32, 0);
+    CHECK(nt[0] == 64 && nt[1] == 60 && nt[2] == 64, "ARP DOWN: %d %d %d", nt[0], nt[1], nt[2]);
+    arp_patch();
+    splfm_set(&s, SPLFM_ARP_MODE, 2);
+    splfm_set(&s, SPLFM_ARP_OCT, 2);
+    splfm_key(&s, 60, 1, 1), splfm_key(&s, 64, 1, 1);
+    n = arp_run(40000, nt, at, 32, 0);
+    {
+        static const int32_t want[7] = {60, 64, 72, 76, 72, 64, 60};
+        for (i = 0; i < 7; i++)
+            CHECK(nt[i] == want[i], "ARP UP-DN 2 oct: note %u is %d, not %d", i, nt[i], want[i]);
+    }
+
+    /* swing at 0.5: the off-beat 16th two thirds of the way into the 8th (the Lab's) */
+    arp_patch();
+    splfm_set(&s, SPLFM_SWING, 0.5f);
+    splfm_key(&s, 60, 1, 1);
+    splfm_set(&s, SPLFM_ARP_GATE, 0.5f);
+    n = arp_run(24000, nt, at, 32, 0);
+    CHECK(fabs((double)at[1] - 2.0 / 3.0 * 2 * step) <= 1.0 && fabs((double)at[2] - 2 * step) <= 1.0,
+          "swing: 16ths at %u, %u, not %g, %g", at[1], at[2], 4.0 / 3.0 * step, 2 * step);
+
+    /* ON: letting go stops it; LATCH: it plays on, and a new chord replaces the old */
+    arp_patch();
+    splfm_key(&s, 60, 1, 1);
+    arp_run(3000, nt, at, 32, 0);
+    splfm_key(&s, 60, 0, 0);
+    n = arp_run(20000, nt, at, 32, 0);
+    CHECK(n == 0, "ARP ON: plays on after the keys are up (%u notes)", n);
+    arp_patch();
+    splfm_arp(&s, 2);
+    splfm_key(&s, 60, 1, 1), splfm_key(&s, 64, 1, 1);
+    arp_run(3000, nt, at, 32, 0);
+    splfm_key(&s, 60, 0, 0), splfm_key(&s, 64, 0, 0);
+    n = arp_run(20000, nt, at, 32, 0);
+    CHECK(n >= 3, "LATCH: stops when the keys are up (%u notes)", n);
+    splfm_key(&s, 70, 1, 1);
+    splfm_key(&s, 70, 0, 0);
+    n = arp_run(20000, nt, at, 32, 0);
+    CHECK(n >= 3 && nt[0] == 70 && nt[1] == 70 && nt[2] == 70, "LATCH: the new chord does not replace the old");
+
+    /* off with keys still down: they sound again as plain notes; all off clears the arp's chord */
+    arp_patch();
+    splfm_key(&s, 60, 1, 1), splfm_key(&s, 67, 1, 1);
+    arp_run(2000, nt, at, 32, 0);
+    splfm_arp(&s, 0);
+    CHECK(s.nheld == 2u && s.pl.cur < 0, "ARP off: %u notes held, the arp's %d", s.nheld, s.pl.cur);
+    splfm_arp(&s, 2);
+    splfm_all_off(&s);
+    n = arp_run(20000, nt, at, 32, 0);
+    CHECK(n == 0, "all off: the arp plays on (%u notes)", n);
+}
+
 int main(void)
 {
     splfm_tables(wt, pool.scratch);
@@ -1013,6 +1112,7 @@ int main(void)
     test_lfo2();
     test_glide();
     test_fx();
+    test_arp();
     printf("core: %d/%d checks passed\n", checks - fails, checks);
     return fails ? 1 : 0;
 }

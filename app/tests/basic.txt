@@ -49,9 +49,16 @@ midi 80 3C 00
 listen
 wait 100
 said SPLFM-MINI1. OCTAVE +1. PRESET SUB BASS
+# ARP: OFF -> ON -> LATCH -> OFF
 tap ARP
 wait 30
-said BUTTON ARP
+said ARP ON
+tap ARP
+wait 30
+said ARP LATCH
+tap ARP
+wait 30
+said ARP OFF
 # MASTER turned while a note plays: the gain glides, so no sample jumps further than the wave itself does
 midi 90 45 64
 wait 100

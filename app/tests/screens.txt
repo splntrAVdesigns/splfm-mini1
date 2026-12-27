@@ -144,3 +144,28 @@ turn K2 3
 turn K3 25
 wait 60
 shot screen-matrix.png
+tap HOME
+wait 30
+tap GLO
+wait 30
+turn K2 20
+wait 300
+shot screen-global.png
+turn K2 -20
+tap GLO
+wait 30
+tap ARP
+turn SELECT 2
+turn K2 1
+midi 90 30 64
+midi 90 34 64
+midi 90 37 64
+wait 400
+shot screen-arp.png
+midi B0 7B 00
+tap ARP
+tap ARP
+turn SELECT -2
+turn K2 -1
+tap GLO
+wait 30

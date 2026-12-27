@@ -27,7 +27,8 @@ export const DEVICE_ORDER = ["voices", "unison", "detune", "spread", "subLevel",
   "menvAttack", "menvDecay", "menvSustain", "menvRelease", "menvDest", "menvAmt",
   "mod1Src", "mod1Dest", "mod1Amt", "mod2Src", "mod2Dest", "mod2Amt", "mod3Src", "mod3Dest", "mod3Amt", "mod4Src", "mod4Dest", "mod4Amt", "mod5Src", "mod5Dest", "mod5Amt", "mod6Src", "mod6Dest", "mod6Amt", "mod7Src", "mod7Dest", "mod7Amt", "mod8Src", "mod8Dest", "mod8Amt",
   "lfoSync", "lfo2Rate", "lfo2Shape", "lfo2Sync", "lfo2Mode", "lfo2Dest", "lfo2Amt", "bpm", "glideMode", "glideTime",
-  "chorusMix", "chorusRate", "reverbMix", "reverbSize", "ott", "delaySync"];
+  "chorusMix", "chorusRate", "reverbMix", "reverbSize", "ott", "delaySync",
+  "swing", "arpMode", "arpRate", "arpOct", "arpGate", "midiCh"];
 export const DEVICE_DEFAULTS = {
   voices: 0, unison: 1, detune: 0.3, spread: 0.6,
   subLevel: 0, subOct: -1, subShape: 0, noiseLevel: 0, noiseColor: 0.3, noiseTrack: 0,
@@ -36,6 +37,7 @@ export const DEVICE_DEFAULTS = {
   mod1Src: 0, mod1Dest: 4, mod1Amt: 0, mod2Src: 0, mod2Dest: 4, mod2Amt: 0, mod3Src: 0, mod3Dest: 4, mod3Amt: 0, mod4Src: 0, mod4Dest: 4, mod4Amt: 0, mod5Src: 0, mod5Dest: 4, mod5Amt: 0, mod6Src: 0, mod6Dest: 4, mod6Amt: 0, mod7Src: 0, mod7Dest: 4, mod7Amt: 0, mod8Src: 0, mod8Dest: 4, mod8Amt: 0,
   lfoSync: 0, lfo2Rate: 1, lfo2Shape: 0, lfo2Sync: 0, lfo2Mode: 0, lfo2Dest: 4, lfo2Amt: 0, bpm: 120, glideMode: 0, glideTime: 0.1,
   chorusMix: 0, chorusRate: 0.6, reverbMix: 0, reverbSize: 0.5, ott: 0, delaySync: 0,
+  swing: 0, arpMode: 0, arpRate: 3, arpOct: 1, arpGate: 0.8, midiCh: 0,
 };
 // the device's starting points (the 128-preset library's INIT bank begins here): the Init patch, with voices
 export const TEMPLATES = [
