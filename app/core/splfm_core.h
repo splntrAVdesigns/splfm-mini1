@@ -12,6 +12,8 @@
  *     tests/core/ measures the difference against the JS voice (it is below hearing: see tests/core/README.md);
  *   - single-precision float throughout (the FM-1's FPU), fm1-base's fastmath.h in place of libm;
  *   - the S&H LFO draws from a seeded xorshift32 (the browser: Math.random), so renders are repeatable;
+ *   - Phase F2b adds what the website has not got yet (SPLFM_VOICES on): POLY and ECO, and unison with stereo
+ *     spread; their defaults are the website's mono voice, unchanged;
  *   - the drive is tanh computed per sample (the browser interpolates a 1024-point tanh curve) with a 2x
  *     half-band oversampler of its own; the delay line is int16 with 4x headroom.
  *
@@ -60,6 +62,11 @@ enum {
     SPLFM_ATTACK, SPLFM_DECAY, SPLFM_SUSTAIN, SPLFM_RELEASE,
     SPLFM_LFO_RATE, SPLFM_LFO_AMOUNT, SPLFM_LFO_DEST, SPLFM_LFO_SHAPE,
     SPLFM_CUTOFF, SPLFM_RES, SPLFM_DRIVE, SPLFM_MIX, SPLFM_DELAY_TIME, SPLFM_FEEDBACK,
+    /* Phase F2b, after the website's 24 (a 24-value patch leaves them at their defaults: mono, one voice, as /lab) */
+    SPLFM_VOICES,                        /* 0 MONO (legato, last note), 1 POLY (4 notes), 2 ECO (8 notes, no unison) */
+    SPLFM_UNISON,                        /* 1..7 detuned copies of each note's carrier */
+    SPLFM_DETUNE,                        /* 0..1: the copies' spread in pitch, up to +-50 cents */
+    SPLFM_SPREAD,                        /* 0..1: their spread across the stereo field */
     SPLFM_NPARAM
 };
 
@@ -74,11 +81,29 @@ typedef struct {
     const char *name;
     float v[SPLFM_NPARAM];
 } splfm_patch_t;
+#define SPLFM_NWEB 24u                   /* the website's parameters (the share-URL's): the first 24 */
 #define SPLFM_NPRESETS 10u
 extern const splfm_patch_t SPLFM_PRESETS[SPLFM_NPRESETS];   /* presets.ts, in its order ("Init" first) */
+#define SPLFM_NTEMPLATES 3u
+extern const splfm_patch_t SPLFM_TEMPLATES[SPLFM_NTEMPLATES];   /* the device's starting points: Init Poly, Init
+                                                                  * Unison, Init Eco (the 128-preset library's INIT bank) */
 
-#define SPLFM_MAX_HELD 32u
-#define SPLFM_DRIVE_N 1024u              /* the drive curve's segments (power of two) */               /* held notes remembered for last-note priority */
+#define SPLFM_MAX_HELD 32u               /* held notes remembered for last-note priority */
+#define SPLFM_DRIVE_N 1024u              /* the drive curve's segments (power of two) */
+#define SPLFM_MAX_VOICES 8u              /* ECO's 8 */
+#define SPLFM_MAX_UNISON 7u
+
+/* a note's voice: its envelopes, its modulator, and its carrier's unison copies (the filter is after the mix: it is
+ * linear and its settings are the patch's, so one filter on the sum is the same as one a voice) */
+typedef struct {
+    int32_t note;
+    float vel;
+    int32_t stage;                       /* 0 idle, 1 attack, 2 decay/sustain, 3 release */
+    int32_t gate;                        /* its key is down (POLY, ECO) */
+    uint32_t age;                        /* when it was started (the oldest is stolen first) */
+    splfm_real freq, mod_prev, env, mod_env;
+    splfm_phase_t phase[SPLFM_MAX_UNISON], mod_phase;
+} splfm_voice_t;
 
 typedef struct {
     float sr;
@@ -86,16 +111,20 @@ typedef struct {
     /* parameters: as set, and the smoothed copies of the continuous ones */
     float p[SPLFM_NPARAM];
     splfm_real s_wt, s_fine, s_level, s_fm, s_fb, s_openv, s_lfoamt, s_cutoff, s_res;
-    /* the voice */
-    int32_t held[SPLFM_MAX_HELD];
+    /* the voices (MONO plays v[0], as the website's one voice) */
+    splfm_voice_t v[SPLFM_MAX_VOICES];
+    int32_t held[SPLFM_MAX_HELD];        /* the keys down, oldest first */
     uint32_t nheld;
-    int32_t note;
-    float vel, bend;
-    splfm_real freq, mod_prev;
-    splfm_phase_t phase, mod_phase, lfo_phase;   /* the oscillators' phases, in cycles */
-    int32_t stage;                       /* 0 idle, 1 attack, 2 decay/sustain, 3 release */
-    splfm_real env, mod_env, sh, ic1, ic2;
-    uint32_t rng;
+    int32_t note;                        /* the latest note started (the screen's) */
+    uint32_t last;                       /* its voice */
+    uint32_t clock;                      /* counts note starts: the voices' ages */
+    float bend;
+    splfm_phase_t lfo_phase;             /* in cycles */
+    splfm_real sh, ic1, ic2, is1, is2;   /* the S&H value; the filter's states, mid and side */
+    uint32_t rng, urng;                  /* the S&H's random numbers; the unison copies' start phases' */
+    uint32_t uni_cap;                    /* the most unison copies a note in POLY (the CPU's budget: 4 notes x this) */
+    float side[SPLFM_BLOCK];             /* this block's side signal (the unison's stereo spread), for splfm_fx */
+    uint32_t side_pos, side_on;
     /* the fx: drive, ping-pong delay, output */
     float drive_k, drive_norm;           /* tanh(k x) / tanh(k), k = 1 + 24 drive */
     float drive_lut[SPLFM_DRIVE_N + 1u]; /* that curve over [-1, 1], as the browser's WaveShaper has it: rebuilt when
@@ -133,6 +162,10 @@ void splfm_bend(splfm_t *s, float semitones);
 void splfm_voice_begin(splfm_t *s);
 void splfm_voice_render(splfm_t *s, float *mono, uint32_t n);
 void splfm_fx(splfm_t *s, const float *mono, float *l, float *r, uint32_t n);
+
+/* the latest note's pitch in Hz (the FM-1's scope follows it), and the voices sounding */
+float splfm_freq(const splfm_t *s);
+uint32_t splfm_active(const splfm_t *s);
 
 /* all of it: n frames of stereo, in SPLFM_BLOCK pieces (n a multiple of SPLFM_BLOCK keeps the browser's control rate) */
 void splfm_process(splfm_t *s, float *l, float *r, uint32_t n);

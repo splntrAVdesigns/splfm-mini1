@@ -30,3 +30,17 @@ wait 1400
 shot screen-play-sunset.png
 midi 80 30 00
 wait 100
+turn PRESET 3
+wait 1400
+tap EDIT
+wait 30
+tap EDIT
+wait 30
+midi 90 30 64
+midi 90 34 64
+midi 90 37 64
+midi 90 3B 64
+wait 700
+shot screen-voice.png
+midi B0 7B 00
+wait 100

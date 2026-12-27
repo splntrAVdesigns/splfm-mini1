@@ -19,7 +19,7 @@ wait 30
 expect preset 1
 turn PRESET -2
 wait 30
-expect preset 9
+expect preset 12
 turn PRESET 2
 wait 30
 expect preset 1

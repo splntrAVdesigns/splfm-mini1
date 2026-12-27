@@ -2,7 +2,8 @@
 
 SPLFM is the wavetable + FM synth from the SPLNTR Lab, as firmware for the M-VAVE FM-1. **This pre-alpha build plays
 the SPLFM engine**, the same one as SPLFM Mini on the Lab page, with its ten factory presets, and the FM-1 edits it:
-the Lab's five pages (OSC, FM, ENV, LFO, FX) on the knobs, and a Play view with a live oscilloscope.
+the Lab's five pages (OSC, FM, ENV, LFO, FX) on the knobs, and a Play view with a live oscilloscope. On the FM-1 it
+also plays chords (POLY, 4 notes, or ECO, 8) and unison, with three templates to start from.
 
 ![The Play view: REESE GROWL large, a two-cycle oscilloscope in the Cyber palette and a spectrum strip under it](img/screen-play.png "The Play view")
 
@@ -50,10 +51,23 @@ page's two switches on SELECT and ALGO.
 | ENV | ENV | The amp envelope's curve | Attack, decay, sustain, release | – |
 | LFO | LFO | The LFO's waveform, a dot moving at its rate | Rate, amount | Destination · shape |
 | FX | FX | The X/Y pad (drive across, delay mix up) and the filter's curve | Cutoff, res, drive (X), delay mix (Y) | Delay time · feedback |
+| VOICE | EDIT twice | The voices, lit with their notes while they sound, and the unison copies across the stereo field | Unison, detune, spread | Mode (MONO, POLY 4, ECO 8) · – |
 
 ![The OSC page: the wavetable display, WT POS 70 % lit on K1, octave and retrigger on the switches](img/screen-osc.png "The OSC page")
 
 ![The FX page: the X/Y pad's puck at drive 60 % and delay mix 5 %, the filter's curve beside it](img/screen-fx.png "The FX page")
+
+**Voices.** MODE on the VOICE page picks how notes play:
+- **MONO**, as on the Lab page: one note at a time, the last key pressed, gliding back to the one still held.
+- **POLY 4**: chords of up to 4 notes. A fifth note takes over the oldest.
+- **ECO 8**: chords of up to 8 notes, with no unison, for pads and keys.
+
+**Unison** plays up to 7 copies of each note, **detuned** up to 50 cents apart and **spread** from left to right.
+In POLY a note has 4 copies at most, so a full chord stays within the FM-1's CPU; the knob shows "7 >4" when it is
+past that. The website's presets are MONO with one copy, as on the Lab page; presets 11 to 13 (Init Poly, Init
+Unison, Init Eco) start from the others.
+
+![The VOICE page: four notes of POLY 4, each lit, and four unison copies spread wide](img/screen-voice.png "The VOICE page")
 
 Turning a knob lights it and shows its value top right for a moment. The footer shows the preset, the volume and
 CPU, the share of its time the sound takes.
@@ -64,12 +78,12 @@ CPU, the share of its time the sound takes.
 
 | Control | What it does |
 | --- | --- |
-| Keys | Play SPLFM, louder the harder they land. Each key also sends its note with its velocity over USB and Bluetooth, on channel 1. Press a held key harder to send aftertouch. SPLFM plays one note at a time: the last key you pressed sounds, and letting it go returns to the one still held. |
-| EDIT · SEL · ENV · LFO · FX | Open the OSC, FM, ENV, LFO and FX pages. Press the open page's button again for the Play view. |
+| Keys | Play SPLFM, louder the harder they land. Each key also sends its note with its velocity over USB and Bluetooth, on channel 1. Press a held key harder to send aftertouch. In MONO one note sounds at a time (the last key pressed); POLY and ECO play chords (see Voices). |
+| EDIT · SEL · ENV · LFO · FX | Open the OSC, FM, ENV, LFO and FX pages. Press the open page's button again for the Play view; EDIT on OSC opens VOICE first. |
 | HOME | The Play view, and from it back to the last page. |
 | K1 – K4 | The page's four knobs. On the Play view they're the last page's, and the value shows by the note. |
 | SELECT · ALGO | The page's two switches. On the Play view, SELECT shows the scope and bars, the scope, or the bars, and ALGO picks the displays' colors (below). |
-| PRESET | Picks one of the ten presets on any page: Init, Sub Bass, Glass Pluck, Wobble, Air Pad, Acid Line, FM Bell, Hollow Lead, Reese Growl and Shimmer, as on the Lab page. A new preset starts from its own settings. |
+| PRESET | Picks one of the 13 presets on any page: the Lab page's ten (Init, Sub Bass, Glass Pluck, Wobble, Air Pad, Acid Line, FM Bell, Hollow Lead, Reese Growl and Shimmer), then Init Poly, Init Unison and Init Eco. A new preset starts from its own settings. |
 | OCT− · OCT+ | Set the keys' octave, from −2 to +2. Each preset has its own octave too. |
 | MASTER | Sets the volume. |
 | GLO | Shows where the CPU goes in the footer: the voice (VC), the effects (FX) and the limiter (LM). |

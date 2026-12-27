@@ -160,8 +160,9 @@ wait 300
 wavstop
 expect peak_db_max -80
 expect note -1
-# round to the first again, and a chord's last note wins (a mono voice, last-note priority)
-turn PRESET 1
+# past the website's ten, the device's templates (Init Poly, Init Unison, Init Eco), then round to the first again,
+# where a chord's last note wins (a mono voice, last-note priority)
+turn PRESET 4
 wait 30
 expect preset 0
 midi 90 30 64
@@ -197,3 +198,67 @@ midi B0 7B 00
 wait 30
 expect note -1
 midi E0 00 40
+wait 3000
+# Phase F2b: the templates. Init Poly: a chord is a voice a note
+turn PRESET 10
+wait 30
+expect preset 10
+expect engine24 1000
+peakreset
+midi 90 30 64
+midi 90 34 64
+midi 90 37 64
+wait 100
+expect voices 3
+wav poly.wav
+wait 600
+wavstop
+expect peak_db_min -30
+expect peak_db_max 0
+midi 80 30 00
+midi 80 34 00
+midi 80 37 00
+wait 3000
+expect voices 0
+# Init Unison: 4 copies a note, spread wide; a chord of 4 is POLY 4 x 4, the heaviest it gets
+turn PRESET 1
+wait 30
+expect preset 11
+expect engine25 4000
+peakreset
+midi 90 30 64
+midi 90 34 64
+midi 90 37 64
+midi 90 3B 64
+wait 100
+expect voices 4
+wav unison.wav
+wait 800
+wavstop
+expect peak_db_min -30
+expect peak_db_max 0
+midi 80 30 00
+midi 80 34 00
+midi 80 37 00
+midi 80 3B 00
+wait 3000
+# Init Eco: 8 voices, a ninth note steals the oldest
+turn PRESET 1
+wait 30
+expect preset 12
+peakreset
+midi 90 30 64
+midi 90 32 64
+midi 90 34 64
+midi 90 35 64
+midi 90 37 64
+midi 90 39 64
+midi 90 3B 64
+midi 90 3C 64
+midi 90 3E 64
+wait 100
+expect voices 8
+expect peak_db_max 0
+midi B0 7B 00
+wait 3000
+expect voices 0

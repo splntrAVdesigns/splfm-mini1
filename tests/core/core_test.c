@@ -219,7 +219,7 @@ static void test_denormals(void)
             splfm_process(&s, l, r, SPLFM_BLOCK);
             for (k = 0; k < SPLFM_BLOCK; k++)
                 bad += !normal_or_zero(l[k]) || !normal_or_zero(r[k]);
-            bad += !normal_or_zero(s.env) + !normal_or_zero(s.mod_env) + !normal_or_zero(s.ic1) + !normal_or_zero(s.ic2);
+            bad += !normal_or_zero(s.v[0].env) + !normal_or_zero(s.v[0].mod_env) + !normal_or_zero(s.ic1) + !normal_or_zero(s.ic2);
             for (k = 0; k < 32u; k++)
                 bad += !normal_or_zero(s.up_z[k]);
             for (k = 0; k < 48u; k++)
@@ -267,6 +267,107 @@ static void test_fx_exact(void)
     }
 }
 
+/* Phase F2b: POLY / ECO voices and unison */
+static float render_peak(uint32_t blocks, float *dlr)   /* the peak, and the largest left-right difference */
+{
+    static float l[SPLFM_BLOCK], r[SPLFM_BLOCK];
+    uint32_t b, i;
+    float pk = 0.0f, d = 0.0f;
+    for (b = 0; b < blocks; b++) {
+        splfm_process(&s, l, r, SPLFM_BLOCK);
+        for (i = 0; i < SPLFM_BLOCK; i++) {
+            float a = fabsf(l[i]) > fabsf(r[i]) ? fabsf(l[i]) : fabsf(r[i]);
+            pk = a > pk ? a : pk;
+            d = fabsf(l[i] - r[i]) > d ? fabsf(l[i] - r[i]) : d;
+            CHECK(is_finite(l[i]) && is_finite(r[i]), "a non-finite sample");
+            if (!is_finite(l[i]))
+                return 0.0f;
+        }
+    }
+    if (dlr)
+        *dlr = d;
+    return pk;
+}
+
+static void test_poly(void)
+{
+    float dlr, pk;
+    uint32_t i;
+    fresh();                             /* MONO (the default): a chord is one voice, the last note */
+    splfm_note_on(&s, 60, 1.0f);
+    splfm_note_on(&s, 64, 1.0f);
+    splfm_note_on(&s, 67, 1.0f);
+    render_peak(8, 0);
+    CHECK(splfm_active(&s) == 1u, "MONO sounds %u voices", splfm_active(&s));
+    CHECK(s.note == 67, "MONO: not the last note");
+
+    fresh();
+    splfm_set(&s, SPLFM_VOICES, 1.0f);   /* POLY: a voice a note, 4 at most, the oldest stolen */
+    splfm_note_on(&s, 60, 1.0f);
+    splfm_note_on(&s, 64, 1.0f);
+    splfm_note_on(&s, 67, 1.0f);
+    pk = render_peak(40, 0);
+    CHECK(splfm_active(&s) == 3u, "POLY: %u voices for 3 notes", splfm_active(&s));
+    CHECK(pk > 0.05f && pk <= 1.5f, "POLY chord level %g", pk);
+    splfm_note_on(&s, 71, 1.0f);
+    splfm_note_on(&s, 74, 1.0f);
+    render_peak(4, 0);
+    CHECK(splfm_active(&s) == 4u, "POLY: %u voices for 5 notes", splfm_active(&s));
+    for (i = 0; i < 4u; i++)
+        CHECK(s.v[i].note != 60, "POLY: the oldest note (60) was not the one stolen");
+    splfm_note_on(&s, 64, 0.5f);         /* a note again: its own voice, not a new one */
+    render_peak(2, 0);
+    CHECK(splfm_active(&s) == 4u, "POLY: a repeated note took another voice");
+    splfm_note_off(&s, 64);
+    splfm_note_off(&s, 67);
+    splfm_note_off(&s, 71);
+    splfm_note_off(&s, 74);
+    render_peak(400, 0);                 /* 1.2 s: the releases (0.22 s) are over */
+    CHECK(splfm_active(&s) == 0u, "POLY: %u voices still sound after note-off", splfm_active(&s));
+
+    fresh();
+    splfm_set(&s, SPLFM_VOICES, 2.0f);   /* ECO: 8 */
+    for (i = 0; i < 10u; i++)
+        splfm_note_on(&s, 48 + (int32_t)i * 2, 1.0f);
+    render_peak(8, 0);
+    CHECK(splfm_active(&s) == 8u, "ECO: %u voices for 10 notes", splfm_active(&s));
+    splfm_set(&s, SPLFM_VOICES, 0.0f);   /* a mode change lets go of them all */
+    render_peak(400, 0);
+    CHECK(splfm_active(&s) == 0u, "a voice mode change left %u voices sounding", splfm_active(&s));
+
+    /* unison: no spread, mono out (left = right exactly); spread, stereo; 7 copies in POLY are capped at 4 */
+    fresh();
+    splfm_set(&s, SPLFM_UNISON, 5.0f);
+    splfm_set(&s, SPLFM_SPREAD, 0.0f);
+    splfm_note_on(&s, 57, 1.0f);
+    pk = render_peak(40, &dlr);
+    CHECK(pk > 0.05f && dlr == 0.0f, "unison without spread: peak %g, left-right %g", pk, dlr);
+    splfm_set(&s, SPLFM_SPREAD, 1.0f);
+    pk = render_peak(40, &dlr);
+    CHECK(dlr > 0.01f, "unison with spread is not stereo (%g)", dlr);
+    CHECK(pk < 1.5f, "unison level %g", pk);
+    splfm_all_off(&s);
+    render_peak(600, &dlr);              /* the side rings out to nothing, then fx sees none */
+    CHECK(s.is1 == 0 && s.is2 == 0, "the side filter did not settle");
+
+    fresh();
+    splfm_set(&s, SPLFM_VOICES, 1.0f);
+    splfm_set(&s, SPLFM_UNISON, 7.0f);
+    splfm_set(&s, SPLFM_DETUNE, 1.0f);
+    {
+        uint32_t ph3[4], ph4[4];
+        for (i = 0; i < 4u; i++)
+            splfm_note_on(&s, 60 + (int32_t)i * 3, 1.0f);
+        for (i = 0; i < 4u; i++)
+            ph3[i] = s.v[i].phase[3], ph4[i] = s.v[i].phase[4];
+        pk = render_peak(80, &dlr);
+        CHECK(pk > 0.05f && pk < 1.6f, "POLY 4 x unison: level %g", pk);
+        for (i = 0; i < 4u; i++)         /* the 4th copy runs, the 5th (past the cap) does not */
+            CHECK(s.v[i].phase[3] != ph3[i] && s.v[i].phase[4] == ph4[i] && s.v[i].stage != 0,
+                  "POLY 4 x unison 7: voice %u not capped at 4 copies", i);
+    }
+}
+
 int main(void)
 {
     splfm_tables(wt, pool.scratch);
@@ -279,6 +380,7 @@ int main(void)
     test_determinism();
     test_denormals();
     test_fx_exact();
+    test_poly();
     printf("core: %d/%d checks passed\n", checks - fails, checks);
     return fails ? 1 : 0;
 }
