@@ -384,6 +384,35 @@ wait 30
 expect engine94 2000
 tap HOME
 wait 30
+# the buttons lit for what is on: ARP on (LATCH half-lit), PLAY while the pattern plays, REC during step entry
+tap ARP
+wait 30
+expect lit_arp 1
+expect mid_arp 0
+tap ARP
+wait 30
+expect lit_arp 0
+expect mid_arp 1
+tap ARP
+wait 30
+expect lit_arp 0
+expect mid_arp 0
+tap PLAY
+wait 30
+expect lit_play 1
+tap PLAY
+wait 30
+expect lit_play 0
+tap SEQ
+wait 30
+tap REC
+wait 30
+expect lit_rec 1
+tap REC
+wait 30
+expect lit_rec 0
+tap SEQ
+wait 30
 # Phase F2b: VOICE, OSC's second page (EDIT on OSC); EDIT again: the Play view
 midi 80 30 00
 wait 30

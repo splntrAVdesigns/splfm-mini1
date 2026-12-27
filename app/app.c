@@ -495,6 +495,7 @@ static struct {
     int8_t oct_before;                   /* the octave before OCT- or OCT+ went down (both together: a rest, unchanged) */
     int32_t knote[NKEYS];                /* the note each key sounds (the scale's) */
     uint32_t transport, lit;             /* MIDI Start / Stop seen (ck_transport); the keys lit */
+    uint32_t lit_btn, mid_btn;           /* the buttons lit, and half-lit */
 } ui;
 
 static void text_cat(char *d, const char *s)
@@ -790,8 +791,15 @@ static void input(void)
     ui.keys = keys;
     ui.btn = btn;
     ui.lit = keys | key_lit(syn.pl.cur) | key_lit(syn.sq.cur);   /* (the arp's and the sequencer's notes light their keys) */
+    /* the buttons lit for what is on: ARP on (LATCH half-lit), PLAY while the pattern plays (red during step
+     * entry), REC during step entry; SAVE with changes to save */
+    ui.lit_btn = btn | (set_dirty ? 1u << B_SAVE : 0u) | (ui.arp == 1u ? 1u << B_ARP : 0u) |
+                 (ui.seq_play ? 1u << B_PLAY : 0u) | (ui.seq_rec ? 1u << B_REC : 0u);
+    ui.mid_btn = ui.arp == 2u ? 1u << B_ARP : 0u;
     plat_glow(1);                            /* the unlit buttons glow, readable in the dark */
-    plat_leds(btn | (set_dirty ? 1u << B_SAVE : 0u), ui.lit);
+    plat_play_red(ui.seq_rec);
+    plat_leds(ui.lit_btn, ui.lit);
+    plat_lights_mid(ui.mid_btn, 0);
 }
 
 void app_input_only(void) { input(); }
@@ -943,6 +951,10 @@ int app_expect(const char *what, int *got)
         *got = syn.sq.on;
     else if (!strcmp(what, "keys_lit"))   /* the keys lit (bit k: key k), held or sounding the arp's or the sequencer's */
         *got = (int)ui.lit;
+    else if (!strcmp(what, "lit_arp") || !strcmp(what, "lit_play") || !strcmp(what, "lit_rec"))   /* a button lit */
+        *got = (int)(ui.lit_btn >> (what[4] == 'a' ? B_ARP : what[4] == 'p' ? B_PLAY : B_REC) & 1u);
+    else if (!strcmp(what, "mid_arp"))  /* ARP half-lit */
+        *got = (int)(ui.mid_btn >> B_ARP & 1u);
     else if (!strcmp(what, "clock_ext"))  /* following a MIDI clock */
         *got = ck_ext;
     else if (!strcmp(what, "bpm10"))     /* the engine's tempo, in tenths */

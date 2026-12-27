@@ -6,7 +6,12 @@
  * tools/build_wasm.sh builds it with clang --target=wasm32.
  *
  * The worklet calls, per 128-frame block: begin(), then render(n) for each span between its timed events, reading
- * n floats from out(). Parameters by index, in SPLFM_PARAMS order (params.ts's). */
+ * n floats from out(). Parameters by index, in SPLFM_PARAMS order (params.ts's 24 first; param_id(i) names each).
+ *
+ * The player (F4: the FM-1's arp and sequencer, so the Lab plays patterns as the FM-1 does): key() for notes
+ * through the arp, arp(), seq_step() / seq_len() / seq_run(), then play(n) for the whole block instead of
+ * begin() and render() (the block in spans between the clock's events, to the sample). Its state for the page:
+ * seq_shown() (the step played last, -1 none), seq_cur() and arp_cur() (the notes sounding, -1 none). */
 #include "splfm_core.h"
 
 #define EXPORT(name) __attribute__((export_name(name)))
@@ -49,17 +54,48 @@ EXPORT("note_off") void w_note_off(int n) { splfm_note_off(&syn, n); }
 EXPORT("all_off") void w_all_off(void) { splfm_all_off(&syn); }
 EXPORT("bend") void w_bend(float st) { splfm_bend(&syn, st); }
 EXPORT("begin") void w_begin(void) { splfm_voice_begin(&syn); }
-EXPORT("render") void w_render(int n)     /* n frames (1..128) into out() */
+static void build_wanted(void)           /* a table to build: here, between renders (the voices faded) */
 {
-    static float tscratch[SPLFM_TABLES_SCRATCH];   /* (a table to build: here, between renders; the voices faded) */
-    if (n > 0 && n <= (int)SPLFM_BLOCK)
-        splfm_voice_render(&syn, buf, (uint32_t)n);
+    static float tscratch[SPLFM_TABLES_SCRATCH];
     if (splfm_table_wanted(&syn) >= 0) {
         uint32_t t = (uint32_t)splfm_table_wanted(&syn);
         splfm_table_build(wt, tscratch, t);
         splfm_table_done(&syn, t);
     }
 }
+EXPORT("render") void w_render(int n)     /* n frames (1..128) into out() */
+{
+    if (n > 0 && n <= (int)SPLFM_BLOCK)
+        splfm_voice_render(&syn, buf, (uint32_t)n);
+    build_wanted();
+}
+EXPORT("param_id") const char *w_param_id(int i)   /* parameter i's id ("bpm"), a NUL-ended string in memory; 0 past the end */
+{
+    return i >= 0 && i < (int)SPLFM_NPARAM ? SPLFM_PARAMS[i].id : 0;
+}
+EXPORT("preset") void w_preset(int i)   /* the Lab's preset i (0..9), every parameter (the tests') */
+{
+    if (i >= 0 && i < 10)
+        splfm_patch(&syn, SPLFM_PRESETS[i].v);
+}
+EXPORT("key") void w_key(int n, float vel, int down) { splfm_key(&syn, n, vel, down); }
+EXPORT("arp") void w_arp(int state) { splfm_arp(&syn, state); }   /* 0 off, 1 on, 2 latch */
+EXPORT("seq_step") void w_seq_step(int i, int note, int acc)   /* note -1: a rest */
+{
+    if (i >= 0)
+        splfm_seq_step(&syn, (uint32_t)i, note, acc);
+}
+EXPORT("seq_len") void w_seq_len(int len) { splfm_seq_len(&syn, len < 1 ? 1u : (uint32_t)len); }
+EXPORT("seq_run") void w_seq_run(int on) { splfm_seq_run(&syn, on); }
+EXPORT("play") void w_play(int n)         /* the whole block (n frames, 1..128) with the player, into out() */
+{
+    if (n > 0 && n <= (int)SPLFM_BLOCK)
+        splfm_play(&syn, buf, (uint32_t)n);
+    build_wanted();
+}
+EXPORT("seq_shown") int w_seq_shown(void) { return syn.sq.on ? syn.sq.shown : -1; }
+EXPORT("seq_cur") int w_seq_cur(void) { return syn.sq.cur; }
+EXPORT("arp_cur") int w_arp_cur(void) { return syn.pl.cur; }
 EXPORT("out") float *w_out(void) { return buf; }
 EXPORT("state_ok") int w_state_ok(void)   /* the recursive state is finite (the tests' latch check) */
 {

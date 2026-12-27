@@ -179,9 +179,9 @@ CPU, the share of its time the sound takes.
 | --- | --- |
 | Keys | Play SPLFM, louder the harder they land. Each key also sends its note with its velocity over USB and Bluetooth, on channel 1. Press a held key harder to send aftertouch. In MONO one note sounds at a time (the last key pressed); POLY and ECO play chords (see Voices). |
 | GLO | GLOBAL, then ARP, then the Play view. |
-| ARP | The arp: OFF, ON, LATCH. |
+| ARP | The arp: OFF, ON (lit), LATCH (half-lit). |
 | SEQ | The SEQ page (again: the Play view). |
-| PLAY | Starts and stops the sequencer, on any page. |
+| PLAY | Starts and stops the sequencer, on any page. Lit green while it plays (red during step entry). |
 | EDIT · SEL · ENV · LFO · FX | Open the OSC, FM, ENV, LFO and FX pages. Press the open page's button again for the Play view; EDIT goes OSC, VOICE, SUB, then the Play view; FX goes FX, FILTER, SPACE, then the Play view; ENV goes ENV, MOD ENV; LFO goes LFO, LFO 2, MATRIX. |
 | HOME | The Play view, and from it back to the last page. |
 | K1 – K4 | The page's four knobs. On the Play view they're the last page's, and the value shows by the note. |
@@ -190,7 +190,7 @@ CPU, the share of its time the sound takes.
 | OCT− · OCT+ | Set the keys' octave, from −2 to +2. Each preset has its own octave too. |
 | MASTER | Sets the volume. |
 | SAVE | Saves the octave, the preset, the colors, whether Bluetooth is on or off, and the global settings and the pattern. SAVE lights while there's something to save. |
-| REC | On the SEQ page, step entry on and off (see Sequencer). Elsewhere, press it to find and connect a Bluetooth MIDI device. Hold it for a second, on any page, to switch Bluetooth off or on. For details, see MIDI and audio. |
+| REC | On the SEQ page, step entry on and off (see Sequencer); lit during step entry. Elsewhere, press it to find and connect a Bluetooth MIDI device. Hold it for a second, on any page, to switch Bluetooth off or on. For details, see MIDI and audio. |
 
 **Colors.** The displays take one of the Lab's five palettes: Cyber, Acid, Sunset, Ultraviolet and Toxic. Turn ALGO
 on the Play view to pick one; it tints the scope, the bars and every page's display, and SAVE keeps it.
