@@ -1,0 +1,98 @@
+# Phase F3's screen (app/ui.c): the Play view and the five pages, reached by their buttons; the knobs and switches
+# edit the engine; the displays' colors (ALGO on the Play view) are saved. Run by tests/run_tests.sh:
+#   app/build/host/splfm_host app/tests/ui.txt app/build/scenarios
+wait 600
+expect page 0
+turn PRESET 8
+wait 30
+expect preset 8
+midi 90 30 64
+wait 400
+shot ui-play.png
+# the pages: EDIT OSC, SEL FM, ENV ENV, LFO LFO, FX FX; the same button again: the Play view
+tap EDIT
+wait 30
+expect page 1
+shot ui-osc.png
+turn K1 -20
+wait 30
+expect param0 700
+shot ui-osc-turned.png
+turn SELECT 1
+wait 30
+expect param4 -1000
+tap SEL
+wait 30
+expect page 2
+shot ui-fm.png
+tap ENV
+wait 30
+expect page 3
+shot ui-env.png
+turn K4 10
+wait 30
+tap LFO
+wait 30
+expect page 4
+turn ALGO 1
+wait 30
+expect param17 2000
+turn ALGO -1
+wait 300
+shot ui-lfo.png
+tap FX
+wait 30
+expect page 5
+turn K3 -20
+wait 30
+expect param20 500
+expect engine_drive 500
+turn K4 30
+wait 30
+expect param21 350
+shot ui-fx.png
+tap FX
+wait 30
+expect page 0
+# on the Play view the knobs are the last page's: K3 is still DRIVE
+turn K3 10
+wait 30
+expect param20 600
+# SELECT: scope and bars, scope, bars
+turn SELECT 1
+wait 300
+expect view 1
+shot ui-play-scope.png
+turn SELECT 1
+wait 300
+expect view 2
+shot ui-play-bars.png
+turn SELECT 1
+wait 30
+expect view 0
+# ALGO: the displays' colors, round the Lab's five; SAVE keeps them
+turn ALGO 2
+wait 300
+expect palette 2
+shot ui-play-sunset.png
+tap SAVE
+wait 30
+expect dirty 0
+reboot
+wait 600
+expect palette 2
+expect page 0
+# HOME: the Play view and back to the last page
+tap HOME
+wait 30
+expect page 1
+tap HOME
+wait 30
+expect page 0
+# GLO: the CPU breakdown in the footer
+tap GLO
+wait 600
+shot ui-play-detail.png
+tap GLO
+midi 80 30 00
+wait 100

@@ -18,7 +18,7 @@ typedef struct {
     int8_t octave;                       /* -2 .. +2: the keys' (the preset has an octave of its own) */
     uint8_t preset;                      /* 0 .. SPLFM_NPRESETS-1 (F1's "wave" byte: the record's size is unchanged) */
     uint8_t ble_off;                     /* Bluetooth switched off (REC held); 0, the default: on */
-    uint8_t rsv[1];
+    uint8_t palette;                     /* the displays' colors: one of the Lab's five (ui.c PAL_NAME); F1's spare byte */
 } settings_t;
 static settings_t set;
 static uint8_t set_dirty;                /* changed since the last save: SAVE is lit */
@@ -52,18 +52,22 @@ static splfm_t syn;                      /* the audio interrupt's alone, but at 
 #ifndef RING_PUBLISH
 #define RING_PUBLISH() __asm__ volatile("" ::: "memory")
 #endif
-enum { SEV_ON, SEV_OFF, SEV_ALL, SEV_PRESET };
+enum { SEV_ON, SEV_OFF, SEV_ALL, SEV_PRESET, SEV_PARAM };
 #define NEV 64u
 static volatile uint32_t ev_q[NEV], ev_w, ev_r;
-static void ev_post(uint32_t type, uint32_t a, uint32_t b)
+static volatile float ev_v[NEV];         /* a parameter's value (SEV_PARAM) */
+static void ev_post_v(uint32_t type, uint32_t a, uint32_t b, float v)
 {
     uint32_t w = ev_w;
     if (w - ev_r >= NEV)                 /* full (the audio stopped?): dropped */
         return;
     ev_q[w % NEV] = type << 24 | (a & 0xFFFFu) << 8 | (b & 0xFFu);
+    ev_v[w % NEV] = v;
     RING_PUBLISH();
     ev_w = w + 1u;
 }
+static void ev_post(uint32_t type, uint32_t a, uint32_t b) { ev_post_v(type, a, b, 0.0f); }
+static void ev_post_param(uint32_t id, float v) { ev_post_v(SEV_PARAM, id, 0, v); }
 
 static void note_on(int32_t note, uint32_t vel) { ev_post(SEV_ON, (uint32_t)note, vel); }
 static void note_off(int32_t note) { ev_post(SEV_OFF, (uint32_t)note, 0); }
@@ -108,6 +112,7 @@ static void ev_drain(void)                   /* audio interrupt: the main loop's
             if (a < SPLFM_NPRESETS)
                 splfm_patch(&syn, SPLFM_PRESETS[a].v);
             break;
+        case SEV_PARAM: splfm_set(&syn, a, ev_v[r % NEV]); break;
         }
         r++;
     }
@@ -119,6 +124,12 @@ static void ev_drain(void)                   /* audio interrupt: the main loop's
  * limiter) and of the frames rendered, written here, read by the UI as differences (no reset, no race) */
 enum { DSP_VOICE, DSP_FX, DSP_LIMIT, DSP_N };
 static volatile uint32_t dsp_ticks[DSP_N], dsp_frames;
+
+/* what plays, for the Play view's scope and bars: the mono sum after the limiter (before MASTER), the latest
+ * SCOPE_N samples; written here, read by the UI */
+#define SCOPE_N 4096u                   /* (two cycles of the lowest notes: 0.09 s) */
+static int16_t scope_ring[SCOPE_N] PLAT_POOL;
+static volatile uint32_t scope_w;
 
 void app_render(int32_t *lr, uint32_t n, uint32_t master_q12)
 {
@@ -143,10 +154,14 @@ void app_render(int32_t *lr, uint32_t n, uint32_t master_q12)
         dsp_ticks[DSP_LIMIT] += t3 - t2;
         dsp_frames += m;
         for (i = 0; i < m; i++) {
+            float mono_out = (l[i] + r[i]) * 0.5f;
+            scope_ring[(scope_w + i) & (SCOPE_N - 1u)] = (int16_t)(fm_clampf(mono_out, -1.0f, 1.0f) * 32767.0f);
             gain_now += (gain - gain_now) * 0.004f;   /* ~5 ms: turning MASTER does not click */
             lr[2u * (k + i)] = muted ? 0 : (int32_t)(l[i] * gain_now);
             lr[2u * (k + i) + 1u] = muted ? 0 : (int32_t)(r[i] * gain_now);
         }
+        RING_PUBLISH();
+        scope_w += m;
     }
     sounding = syn.nheld ? syn.note : -1;
 }
@@ -164,12 +179,14 @@ static void settings_defaults(void)
     set.octave = 0;
     set.preset = 0;
     set.ble_off = 0;
+    set.palette = 0;
 }
 
 static void settings_load(void)          /* the saved settings, or the defaults when there are none or they are wrong */
 {
     if (plat_store_load(OBJ_SETTINGS, &set, sizeof set) != (int)sizeof set || set.magic != SET_MAGIC
-        || set.octave < -2 || set.octave > 2 || set.preset >= SPLFM_NPRESETS || set.ble_off > 1u)
+        || set.octave < -2 || set.octave > 2 || set.preset >= SPLFM_NPRESETS || set.ble_off > 1u
+        || set.palette >= 5u)
         settings_defaults();
 }
 
@@ -339,6 +356,25 @@ static void ble_device_button(void)
     app_say(ev == BTDEV_CONNECTING ? btdev_word(ev) : "BLE", ev == BTDEV_CONNECTING ? btdev_name() : btdev_word(ev));
 }
 
+/* the breakdown: each stage's share of the time the frames rendered took to play, % (from the running totals) */
+static uint8_t dsp_pct[DSP_N];
+static void dsp_update(void)
+{
+    static uint32_t last_t[DSP_N], last_f;
+    uint32_t f = dsp_frames, i, df = f - last_f;
+    if (!df)
+        return;
+    for (i = 0; i < DSP_N; i++) {
+        uint32_t t = dsp_ticks[i], dt = t - last_t[i];
+        float pct = (float)dt / ((float)df * ((float)(PLAT_TICKS_PER_US * 1000000u) / (float)SR)) * 100.0f;
+        dsp_pct[i] = (uint8_t)(pct > 99.0f ? 99.0f : pct + 0.5f);
+        last_t[i] = t;
+    }
+    last_f = f;
+}
+
+#include "ui.c"
+
 static void input(void)
 {
     uint32_t keys, btn = plat_buttons(), k;
@@ -375,7 +411,8 @@ static void input(void)
             octave_step(1);
         else if (k == B_REC && FM1B_BLE)
             ui.rec_t = plat_ms();                /* a press: on release (a hold switches Bluetooth) */
-        else if (k == B_SAVE) {
+        else if (ui_button(k)) {             /* a page, the Play view, GLO */
+        } else if (k == B_SAVE) {
             if (plat_store_save(OBJ_SETTINGS, &set, sizeof set) == 0) {
                 set_dirty = 0;
                 app_say("SAVED", "");
@@ -417,8 +454,9 @@ static void input(void)
             set_dirty = 1;
             ev_post(SEV_PRESET, set.preset, 0);
             upper(SPLFM_PRESETS[set.preset].name, name);
+            patch_from_preset();
             app_say("PRESET", name);
-        } else {
+        } else if (!ui_encoder(k, e)) {
             int_text(ui.turns[k], t);
             app_say(ENC_NAME[k], t);
         }
@@ -433,146 +471,11 @@ static void input(void)
 
 void app_input_only(void) { input(); }
 
-/* the breakdown: each stage's share of the time the frames rendered took to play, % (from the running totals) */
-static uint8_t dsp_pct[DSP_N];
-static void dsp_update(void)
-{
-    static uint32_t last_t[DSP_N], last_f;
-    uint32_t f = dsp_frames, i, df = f - last_f;
-    if (!df)
-        return;
-    for (i = 0; i < DSP_N; i++) {
-        uint32_t t = dsp_ticks[i], dt = t - last_t[i];
-        float pct = (float)dt / ((float)df * ((float)(PLAT_TICKS_PER_US * 1000000u) / (float)SR)) * 100.0f;
-        dsp_pct[i] = (uint8_t)(pct > 99.0f ? 99.0f : pct + 0.5f);
-        last_t[i] = t;
-    }
-    last_f = f;
-}
-
-static void cell(int32_t x, int32_t y, int32_t w, const char *s, int on)   /* a labelled box, lit when on */
-{
-    cv_rect(x, y, w, 18, on ? C_HI : C_LINE);
-    cv_text(x + (w - text_w(&FONT_XS, s)) / 2, y + 2, &FONT_XS, s, on ? C_BLACK : C_GRAY);
-}
-
-static void key_cell(int32_t x, int32_t y, int32_t w, int32_t h, uint32_t k, uint16_t off)
-{
-    int32_t v, p;
-    cv_rect(x, y, w, h, off);
-    if (!(ui.keys >> k & 1u))
-        return;
-    v = (ui.vel[k] * h + 126) / 127;
-    p = (ui.prs[k] * h + 126) / 127;
-    cv_rect(x, y + h - v, w, v, C_HI);
-    if (p)
-        cv_rect(x + 2, y + h - p, w - 4, p, C_WHITE);
-}
-
-static void draw(void)
-{
-    char t[24];
-    int32_t note = sounding;
-    uint32_t i, now = plat_ms(), pct = plat_master() * 100u / 4096u;
-    static const uint8_t WK[16] = PLAT_WHITE_KEYS, BK[11] = PLAT_BLACK_KEYS;
-    /* the header: the name and the note, or a message for a moment */
-    cv_begin(240, 32, C_BLACK);
-    if (now < ui.msg_until) {
-        int32_t x = cv_text(10, 6, &FONT_B, ui.msg[0], C_WHITE);
-        cv_text(x + 8, 6, &FONT_B, ui.msg[1], C_HI);
-    } else {
-        int32_t x = cv_text(10, 6, &FONT_B, APP_NAME, C_WHITE);
-        if (FM1B_BLE)                        /* Bluetooth: grey while it waits, lit while a computer is connected */
-            x = cv_text(x + 8, 10, &FONT_XS, "BLE", plat_ble_connected() ? C_HI : C_DIM);
-        if (FM1B_BLE_CENTRAL)                /* a Bluetooth MIDI device: lit while connected */
-            cv_text(x + 6, 10, &FONT_XS, "DEV", plat_ble_device() == BLE_DEV_READY ? C_HI : C_DIM);
-        if (note >= 0) {                     /* the note, and the last key's velocity and pressure */
-            int32_t x;
-            note_name(note, t);
-            x = 230 - text_w(&FONT_B, t);
-            cv_text(x, 6, &FONT_B, t, C_HI);
-            if (ui.keys >> ui.last_key & 1u) {
-                char n[24] = "V ";
-                int_text(ui.vel[ui.last_key], t);
-                text_cat(n, t);
-                text_cat(n, "  P ");
-                int_text(ui.prs[ui.last_key], t);
-                text_cat(n, t);
-                cv_text(x - 12 - text_w(&FONT_XS, n), 10, &FONT_XS, n, C_GRAY);
-            }
-        }
-    }
-    cv_blit(0, 0);
-    /* the buttons, 4 to a row, lit while held; the encoders and their counts, lit for a moment after a turn */
-    cv_begin(240, 144, C_BLACK);
-    for (i = 0; i < NB; i++)
-        cell(4 + (int32_t)(i % 4u) * 58, (int32_t)(i / 4u) * 21, 56, BTN_NAME[i], (ui.btn >> i) & 1u);
-    for (i = 0; i < NE; i++) {
-        int32_t x = 4 + (int32_t)(i % 4u) * 58, y = 88 + (int32_t)(i / 4u) * 28;
-        int lit = ui.turned_at[i] && now - ui.turned_at[i] < 300u;
-        cv_text(x, y, &FONT_XS, ENC_NAME[i], lit ? C_HI : C_GRAY);
-        int_text(ui.turns[i], t);
-        cv_text(x, y + 13, &FONT_XS, t, lit ? C_WHITE : C_DIM);
-    }
-    {                                        /* the CPU breakdown, in the free slot after K4: voice, fx, limiter % */
-        static const char *const DSP_NAME[DSP_N] = {"VC", "FX", "LM"};
-        for (i = 0; i < DSP_N; i++) {
-            cv_text(178 + (int32_t)i * 20, 116, &FONT_XS, DSP_NAME[i], C_GRAY);
-            int_text(dsp_pct[i], t);
-            cv_text(178 + (int32_t)i * 20, 129, &FONT_XS, t, C_WHITE);
-        }
-    }
-    cv_blit(0, 36);
-    /* the keys, black above white: a held key fills to its velocity (amber), its pressure over that (white) */
-    cv_begin(240, 60, C_BLACK);
-    for (i = 0; i < 16u; i++)
-        key_cell(4 + (int32_t)i * 14, 14, 13, 14, WK[i], C_DIM);
-    for (i = 0; i < 11u; i++) {
-        static const uint8_t AT[11] = {0, 1, 2, 4, 5, 7, 8, 9, 11, 12, 14};   /* the white key each one follows */
-        key_cell(4 + (int32_t)AT[i] * 14 + 8, 0, 11, 12, BK[i], C_LINE);
-    }
-    octave_text(t);
-    cv_text(4, 36, &FONT_XS, "OCT", C_GRAY);
-    cv_text(30, 36, &FONT_XS, t, C_HI);
-    {                                        /* the preset: its number and name */
-        char name[24];
-        t[0] = (char)('0' + (set.preset + 1u) / 10u);
-        t[1] = (char)('0' + (set.preset + 1u) % 10u);
-        t[2] = 0;
-        upper(SPLFM_PRESETS[set.preset].name, name);
-        cv_text(52, 36, &FONT_XS, t, C_GRAY);
-        cv_text(68, 36, &FONT_XS, name, C_HI);
-    }
-    if (midi_count) {                        /* the last MIDI message in, and where from */
-        static const char *const PORT[NPORTS] = {"USB", "BLE", "TRS"};
-        static const char HEX[] = "0123456789ABCDEF";
-        uint32_t m = midi_last, b;
-        char h[12];
-        for (b = 0; b < 3u; b++) {
-            uint32_t v = (m >> (8u + 8u * b)) & 0xFFu;
-            h[3 * b] = HEX[v >> 4];
-            h[3 * b + 1] = HEX[v & 15u];
-            h[3 * b + 2] = b < 2u ? ' ' : 0;
-        }
-        cv_text(4, 48, &FONT_XS, "MIDI IN", C_GRAY);
-        cv_text(52, 48, &FONT_XS, midi_last_port < NPORTS ? PORT[midi_last_port] : "", C_HI);
-        cv_text(82, 48, &FONT_XS, h, C_WHITE);
-    }
-    cv_text(178, 36, &FONT_XS, "VOL", C_GRAY);
-    int_text((int32_t)pct, t);
-    text_cat(t, "%");
-    cv_text(204, 36, &FONT_XS, t, C_HI);
-    cv_text(178, 48, &FONT_XS, "CPU", C_GRAY);   /* the render's share of its budget (plat_cpu_pct) */
-    int_text((int32_t)plat_cpu_pct(), t);
-    text_cat(t, "%");
-    cv_text(204, 48, &FONT_XS, t, C_WHITE);
-    cv_blit(0, 180);
-}
-
 void app_ui_init(void)
 {
     touch_on(1);                             /* velocity and pressure: the keys' readings on */
-    lcd_fill(0, 0, 240, 240, C_BLACK);
+    ui_init();
+    lcd_fill(0, 0, 240, 240, C_BG);
     ui.redraw = 1;
 }
 
@@ -625,9 +528,17 @@ void app_frame(void)
             ui.msg_until = 0;
         ui.redraw = 1;
     }
+    if (pg.flash_id >= 0 && pg.flash_until && now >= pg.flash_until) {   /* a turned knob's light goes out */
+        pg.flash_until = 0;
+        ui.redraw = 1;
+    }
     if (ui.redraw) {
         ui.redraw = 0;
-        draw();
+        pg.live_at = now;
+        ui_draw(0);
+    } else if (ui_live() && now - pg.live_at >= 33u) {   /* the scope, the LFO: about 30 frames a second */
+        pg.live_at = now;
+        ui_draw(1);
     }
 }
 
@@ -641,6 +552,8 @@ void app_file_changed(uint32_t obj)      /* the computer replaced the settings: 
         return;
     settings_load();
     ev_post(SEV_PRESET, set.preset, 0);
+    patch_from_preset();
+    palette_build(set.palette);
     set_dirty = 0;
     ui.redraw = 1;
 }
@@ -662,6 +575,17 @@ int app_expect(const char *what, int *got)
         *got = ui.vel[ui.last_key];
     else if (!strcmp(what, "prs"))
         *got = ui.prs[ui.last_key];
+    else if (!strcmp(what, "page"))      /* ui.c PG_*: 0 the Play view, 1 OSC .. 5 FX */
+        *got = pg.page;
+    else if (!strcmp(what, "palette"))
+        *got = set.palette;
+    else if (!strcmp(what, "view"))
+        *got = pg.view;
+    else if (!strncmp(what, "param", 5)) {   /* paramN: parameter N (SPLFM_*) x 1000, the screen's copy */
+        float v = pg.p[atoi(what + 5) % SPLFM_NPARAM];
+        *got = (int)(v * 1000.0f + (v < 0 ? -0.5f : 0.5f));
+    } else if (!strcmp(what, "engine_drive"))   /* the engine's DRIVE x 1000: a turn reached it */
+        *got = (int)(syn.p[SPLFM_DRIVE] * 1000.0f + 0.5f);
     else if (!strncmp(what, "turns", 5))    /* turnsN: encoder N's count (plat.h EN_*) */
         *got = ui.turns[atoi(what + 5) % NE];
     else

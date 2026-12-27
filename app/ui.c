@@ -1,0 +1,870 @@
+/* SPDX-License-Identifier: MPL-2.0
+ * Copyright (C) 2026 SPLNTR (splntrAVdesigns) */
+/* SPLFM's screen and controls (Phase F3's UI, as the mockups approved on Dec 26): the Play view and the five pages of
+ * SPLFM Mini on splntr-microtools.com/lab (OSC, FM, ENV, LFO, FX), each with the Lab's display, its four knobs on
+ * K1-K4 and its two switches on SELECT and ALGO. The displays take one of the Lab's five palettes (ALGO on the Play
+ * view, saved with SAVE); the chrome stays SPLNTR cyan, as on the Lab page.
+ * Part of app.c (included there, in the unity build): the engine, the queue to it and the settings are in scope. */
+
+/* ------------------------------------------------------------------ pages --- */
+enum { PG_PLAY, PG_OSC, PG_FM, PG_ENV, PG_LFO, PG_FX, PG_N };
+typedef struct {
+    const char *tab, *title;
+    int8_t knob[4];                      /* K1-K4: SPLFM_* ids, -1 free */
+    int8_t chip[2];                      /* SELECT, ALGO */
+} page_t;
+static const page_t PAGES[PG_N] = {
+    {"PLAY", "", {-1, -1, -1, -1}, {-1, -1}},
+    {"OSC", "WAVETABLE  SINE > TRI > SAW", {SPLFM_WT_POS, SPLFM_SEMI, SPLFM_FINE, SPLFM_LEVEL}, {SPLFM_OCTAVE, SPLFM_RETRIG}},
+    {"FM", "FM OPERATOR  B > A", {SPLFM_RATIO, SPLFM_FM_AMOUNT, SPLFM_FM_FEEDBACK, SPLFM_OP_ENV}, {-1, -1}},
+    {"ENV", "AMP ENVELOPE  ADSR", {SPLFM_ATTACK, SPLFM_DECAY, SPLFM_SUSTAIN, SPLFM_RELEASE}, {-1, -1}},
+    {"LFO", "LFO 1", {SPLFM_LFO_RATE, SPLFM_LFO_AMOUNT, -1, -1}, {SPLFM_LFO_DEST, SPLFM_LFO_SHAPE}},
+    {"FX", "FILTER  DRIVE  DELAY", {SPLFM_CUTOFF, SPLFM_RES, SPLFM_DRIVE, SPLFM_MIX}, {SPLFM_DELAY_TIME, SPLFM_FEEDBACK}},
+};
+/* the button that opens each page (pressed again, or HOME: the Play view) */
+static const uint8_t PAGE_BTN[PG_N] = {B_HOME, B_EDIT, B_SEL, B_ENV, B_LFO, B_FX};
+
+/* the parameters as the Lab names and shows them (params.ts) */
+static const char *const P_LABEL[SPLFM_NPARAM] = {
+    "WT POS", "SEMI", "FINE", "LEVEL", "OCT", "RETRIG", "RATIO", "AMOUNT", "FEEDBK", "OP ENV",
+    "ATTACK", "DECAY", "SUSTAIN", "RELEASE", "RATE", "AMOUNT", "DEST", "SHAPE",
+    "CUTOFF", "RES", "DRIVE", "DLY MIX", "TIME", "FEEDBK"};
+static uint32_t p_exp(uint32_t id)       /* knob travel is logarithmic (times, frequencies) */
+{
+    return id == SPLFM_ATTACK || id == SPLFM_DECAY || id == SPLFM_RELEASE || id == SPLFM_LFO_RATE || id == SPLFM_CUTOFF;
+}
+
+/* ---------------------------------------------------------------- palettes --- */
+/* the Lab's palettes (src/lib/lab/palettes.ts): low, mid, high */
+#define NPAL 5u
+static const char *const PAL_NAME[NPAL] = {"CYBER", "ACID", "SUNSET", "ULTRAVIOLET", "TOXIC"};
+static const uint8_t PAL_RGB[NPAL][3][3] = {
+    {{0x00, 0xF0, 0xFF}, {0x7A, 0x5C, 0xFF}, {0xFF, 0x2B, 0xD6}},
+    {{0xC6, 0xFF, 0x00}, {0x3D, 0xFF, 0xB0}, {0x00, 0xE5, 0xFF}},
+    {{0xFF, 0xD2, 0x3F}, {0xFF, 0x6B, 0x3D}, {0xFF, 0x2E, 0x88}},
+    {{0x3D, 0x5C, 0xFF}, {0x9B, 0x3D, 0xFF}, {0xFF, 0x3D, 0xF2}},
+    {{0x39, 0xFF, 0x14}, {0xB8, 0xFF, 0x2E}, {0xFF, 0xF0, 0x1F}}};
+
+#define C_BG RGB(5, 6, 8)
+#define C_BOX RGB(7, 8, 10)
+#define C_BORDER RGB(28, 32, 39)
+#define C_GRID RGB(19, 23, 29)
+#define C_TXT RGB(242, 245, 247)
+#define C_LBL RGB(138, 148, 163)
+#define C_LBL2 RGB(124, 134, 148)
+#define C_TRACK RGB(32, 37, 45)
+#define C_CYAN RGB(34, 211, 238)
+#define C_KNOB RGB(63, 183, 208)
+#define C_LITBG RGB(14, 35, 41)
+#define C_CHIP RGB(12, 14, 17)
+#define C_CHIPBD RGB(38, 43, 51)
+#define C_BACK RGB(44, 51, 64)
+
+#define VW 224                           /* a display's width */
+static uint16_t grad[VW], glow[VW];      /* the palette across a display, and its halo */
+
+static uint16_t mix565(uint32_t r, uint32_t g, uint32_t b) { return RGB(r > 255u ? 255u : r, g > 255u ? 255u : g, b > 255u ? 255u : b); }
+static uint16_t scale565(uint16_t c, uint32_t f)   /* c times f/256 */
+{
+    uint32_t r = (c >> 11) & 31u, g = (c >> 5) & 63u, b = c & 31u;
+    return (uint16_t)(((r * f) >> 8) << 11 | ((g * f) >> 8) << 5 | ((b * f) >> 8));
+}
+static uint16_t white_mix(uint16_t c)   /* halfway to white: the bright core of a line */
+{
+    uint32_t r = (c >> 11) & 31u, g = (c >> 5) & 63u, b = c & 31u;
+    return (uint16_t)(((r + 31u) / 2u) << 11 | ((g + 63u) / 2u) << 5 | ((b + 31u) / 2u));
+}
+static void palette_build(uint32_t p)
+{
+    uint32_t i;
+    for (i = 0; i < VW; i++) {
+        uint32_t t = i * 512u / (VW - 1u), s = t < 256u ? 0u : 1u, u = t - s * 256u, k, c[3];
+        for (k = 0; k < 3u; k++)
+            c[k] = (PAL_RGB[p][s][k] * (256u - u) + PAL_RGB[p][s + 1u][k] * u) >> 8;
+        grad[i] = mix565(c[0], c[1], c[2]);
+        glow[i] = scale565(grad[i], 60u);
+    }
+}
+
+/* ---------------------------------------------------------------- the state --- */
+static struct {
+    uint8_t page, last_page;             /* the page shown, and the last page (the knobs on the Play view are its) */
+    uint8_t view;                        /* the Play view: 0 scope + bars, 1 scope, 2 bars (SELECT) */
+    uint8_t detail;                      /* GLO: the CPU breakdown in the footer */
+    float p[SPLFM_NPARAM];               /* the patch as the engine has it (the main loop's copy) */
+    int32_t flash_id;                    /* the parameter turned last: its value top right for a moment */
+    uint32_t flash_until;
+    float trail[3][2];                   /* the X/Y puck's last places */
+    float bars[28];
+    float scope_gain;
+    uint32_t live_at;                    /* the last redraw of a moving display */
+} pg = {PG_PLAY, PG_OSC, 0, 0, {0}, -1, 0, {{0}}, {0}, 8.0f, 0};
+
+static void patch_from_preset(void)
+{
+    uint32_t i;
+    for (i = 0; i < SPLFM_NPARAM; i++)
+        pg.p[i] = SPLFM_PRESETS[set.preset].v[i];
+}
+
+/* -------------------------------------------------------------- the values --- */
+static void fix_text(float v, uint32_t dec, char *b)   /* v with dec decimals */
+{
+    static const int32_t P10[3] = {1, 10, 100};
+    int32_t n = (int32_t)(v * (float)P10[dec] + (v < 0 ? -0.5f : 0.5f)), w;
+    char t[12];
+    if (n < 0) {
+        *b++ = '-';
+        n = -n;
+    }
+    w = n / P10[dec];
+    int_text(w, t);
+    b[0] = 0;
+    text_cat(b, t);
+    if (dec) {
+        uint32_t i, f = (uint32_t)(n % P10[dec]);
+        char *e = b;
+        while (*e)
+            e++;
+        *e++ = '.';
+        for (i = dec; i-- > 0;) {
+            e[i] = (char)('0' + f % 10u);
+            f /= 10u;
+        }
+        e[dec] = 0;
+    }
+}
+
+static void p_text(uint32_t id, float v, char *b)   /* params.ts fmt(), in the FM-1's letters */
+{
+    static const char *const DEST[4] = {"WT POS", "PITCH", "FM AMT", "CUTOFF"};
+    static const char *const SHAPE[4] = {"SINE", "TRI", "SQUARE", "S+H"};
+    static const char *const TIME[4] = {"1/16", "1/8", "1/8D", "1/4"};
+    static const char *const FB[4] = {"20%", "35%", "50%", "70%"};
+    static const char *const RATIO[10] = {"0.50", "1.00", "1.50", "2.00", "3.00", "4.00", "5.00", "6.00", "7.00", "8.00"};
+    int32_t r = (int32_t)(v + (v < 0 ? -0.5f : 0.5f));
+    char t[12];
+    b[0] = 0;
+    switch (id) {
+    case SPLFM_SEMI: case SPLFM_FINE:
+        if (r >= 0)
+            text_cat(b, "+");
+        int_text(r, t);
+        text_cat(b, t);
+        text_cat(b, id == SPLFM_SEMI ? " ST" : " CT");
+        return;
+    case SPLFM_OCTAVE:
+        if (r > 0)
+            text_cat(b, "+");
+        int_text(r, t);
+        text_cat(b, t);
+        return;
+    case SPLFM_RETRIG: text_cat(b, r ? "ON" : "OFF"); return;
+    case SPLFM_RATIO: text_cat(b, RATIO[clamp(r, 0, 9)]); return;
+    case SPLFM_LFO_DEST: text_cat(b, DEST[clamp(r, 0, 3)]); return;
+    case SPLFM_LFO_SHAPE: text_cat(b, SHAPE[clamp(r, 0, 3)]); return;
+    case SPLFM_DELAY_TIME: text_cat(b, TIME[clamp(r, 0, 3)]); return;
+    case SPLFM_FEEDBACK: text_cat(b, FB[clamp(r, 0, 3)]); return;
+    case SPLFM_ATTACK: case SPLFM_DECAY: case SPLFM_RELEASE:
+        if (v < 1.0f) {
+            int_text((int32_t)(v * 1000.0f + 0.5f), t);
+            text_cat(b, t);
+            text_cat(b, " MS");
+        } else {
+            fix_text(v, 2, t);
+            text_cat(b, t);
+            text_cat(b, " S");
+        }
+        return;
+    case SPLFM_LFO_RATE:
+        fix_text(v, v < 10.0f ? 2u : 1u, t);
+        text_cat(b, t);
+        text_cat(b, " HZ");
+        return;
+    case SPLFM_CUTOFF:
+        if (v >= 1000.0f) {
+            fix_text(v / 1000.0f, v >= 10000.0f ? 0u : 1u, t);
+            text_cat(b, t);
+            text_cat(b, " KHZ");
+        } else {
+            int_text((int32_t)(v + 0.5f), t);
+            text_cat(b, t);
+            text_cat(b, " HZ");
+        }
+        return;
+    default:                             /* the 0..1 ones */
+        int_text((int32_t)(v * 100.0f + 0.5f), t);
+        text_cat(b, t);
+        text_cat(b, "%");
+        return;
+    }
+}
+
+static float p_norm(uint32_t id, float v)   /* toNorm */
+{
+    const splfm_param_t *d = &SPLFM_PARAMS[id];
+    if (p_exp(id))
+        return fm_logf(v / d->min) / fm_logf(d->max / d->min);
+    return (v - d->min) / (d->max - d->min);
+}
+static float p_from_norm(uint32_t id, float n)   /* fromNorm */
+{
+    const splfm_param_t *d = &SPLFM_PARAMS[id];
+    float t = fm_clampf(n, 0.0f, 1.0f);
+    float v = p_exp(id) ? d->min * fm_powf(d->max / d->min, t) : d->min + t * (d->max - d->min);
+    if (d->step > 0.0f)
+        v = (float)(int32_t)(v / d->step + (v < 0 ? -0.5f : 0.5f)) * d->step;
+    return v;
+}
+
+static void p_set(uint32_t id, float v)  /* the main loop's copy, and the engine through the queue */
+{
+    const splfm_param_t *d = &SPLFM_PARAMS[id];
+    char t[20], s[32];
+    pg.p[id] = fm_clampf(v, d->min, d->max);
+    ev_post_param(id, pg.p[id]);
+    pg.flash_id = (int32_t)id;
+    pg.flash_until = plat_ms() + 1500u;
+    if (id == SPLFM_DRIVE || id == SPLFM_MIX) {   /* the puck's trail */
+        pg.trail[2][0] = pg.trail[1][0], pg.trail[2][1] = pg.trail[1][1];
+        pg.trail[1][0] = pg.trail[0][0], pg.trail[1][1] = pg.trail[0][1];
+        pg.trail[0][0] = pg.p[SPLFM_DRIVE], pg.trail[0][1] = pg.p[SPLFM_MIX];
+    }
+    ui.redraw = 1;
+    if (ann_on()) {                      /* a screen reader hears the change */
+        p_text(id, pg.p[id], t);
+        s[0] = 0;
+        text_cat(s, P_LABEL[id]);
+        text_cat(s, " ");
+        text_cat(s, t);
+        ann_say(s, 0, ANN_NOW);
+    }
+}
+
+static void knob_turn(uint32_t id, int32_t e)   /* a knob: 1 % of its travel a detent, or a step */
+{
+    const splfm_param_t *d = &SPLFM_PARAMS[id];
+    if (d->step > 0.0f)
+        p_set(id, pg.p[id] + (float)e * d->step);
+    else
+        p_set(id, p_from_norm(id, p_norm(id, pg.p[id]) + (float)e * 0.01f));
+}
+static void chip_turn(uint32_t id, int32_t e)   /* a switch: round its choices */
+{
+    const splfm_param_t *d = &SPLFM_PARAMS[id];
+    int32_t n = (int32_t)(d->max - d->min) + 1, r = (int32_t)(pg.p[id] - d->min + 0.5f);
+    r = ((r + e) % n + n) % n;
+    p_set(id, d->min + (float)r);
+}
+
+/* ----------------------------------------------------------------- drawing --- */
+static void frame_rect(int32_t x, int32_t y, int32_t w, int32_t h, uint16_t fill, uint16_t edge)
+{
+    cv_rect(x, y, w, h, edge);
+    cv_rect(x + 1, y + 1, w - 2, h - 2, fill);
+}
+
+static void ui_grid(int32_t x, int32_t y, int32_t w, int32_t h, int32_t sx, int32_t sy)
+{
+    int32_t i;
+    for (i = x + sx; i < x + w; i += sx)
+        cv_rect(i, y + 1, 1, h - 2, C_GRID);
+    for (i = y + sy; i < y + h; i += sy)
+        cv_rect(x + 1, i, w - 2, 1, C_GRID);
+}
+
+/* a glowing line through ys[0..n-1] from x0, in the palette (column i takes grad[gi + i]); with fill_to >= 0, filled
+ * below it to that row, fading */
+static void ui_wave(const int16_t *ys, int32_t n, int32_t x0, int32_t gi, int32_t fill_to)
+{
+    int32_t i, y;
+    for (i = 0; i < n; i++) {
+        int32_t lo = ys[i], hi = ys[i], g = clamp(gi + i, 0, VW - 1);
+        if (i) {
+            lo = ys[i - 1] < lo ? ys[i - 1] : lo;
+            hi = ys[i - 1] > hi ? ys[i - 1] : hi;
+        }
+        if (fill_to >= 0)
+            for (y = ys[i] + 2; y < fill_to; y++)
+                cv_pset(x0 + i, y, scale565(grad[g], (uint32_t)(70 * (fill_to - y) / (fill_to - ys[i] + 1))));
+        for (y = lo - 2; y <= hi + 2; y++)
+            cv_pset(x0 + i, y, glow[g]);
+    }
+    for (i = 0; i < n; i++) {
+        int32_t lo = ys[i], hi = ys[i], g = clamp(gi + i, 0, VW - 1);
+        if (i) {
+            lo = ys[i - 1] < lo ? ys[i - 1] : lo;
+            hi = ys[i - 1] > hi ? ys[i - 1] : hi;
+        }
+        for (y = lo; y <= hi + 1; y++)
+            cv_pset(x0 + i, y, grad[g]);
+        cv_pset(x0 + i, ys[i], white_mix(grad[g]));
+    }
+}
+
+static void ui_dot(int32_t x, int32_t y, uint16_t ring, uint16_t core)   /* a puck: a 7 px disc in a halo */
+{
+    int32_t dx, dy;
+    for (dy = -5; dy <= 5; dy++)
+        for (dx = -5; dx <= 5; dx++) {
+            int32_t r2 = dx * dx + dy * dy;
+            if (r2 <= 6)
+                cv_pset(x + dx, y + dy, core);
+            else if (r2 <= 12)
+                cv_pset(x + dx, y + dy, ring);
+            else if (r2 <= 26)
+                cv_pset(x + dx, y + dy, scale565(ring, 70u));
+        }
+}
+
+static void ui_ring(int32_t cx, int32_t cy, float frac, int lit)   /* a knob: its 270 degree track and value */
+{
+    int32_t k, r, n = 90, on = (int32_t)(fm_clampf(frac, 0.0f, 1.0f) * (float)n + 0.5f);
+    for (k = 0; k <= n; k++) {
+        float a = 2.35619449f + (float)k * (4.71238898f / (float)n), c = fm_cosf(a), s = fm_sinf(a);
+        for (r = 11; r <= 13; r++)
+            cv_pset(cx + (int32_t)(c * (float)r + (c < 0 ? -0.5f : 0.5f)), cy + (int32_t)(s * (float)r + (s < 0 ? -0.5f : 0.5f)),
+                    k <= on ? (lit ? C_CYAN : C_KNOB) : C_TRACK);
+    }
+    {
+        float a = 2.35619449f + (float)on * (4.71238898f / (float)n);
+        int32_t x = cx + (int32_t)(fm_cosf(a) * 12.0f + 0.5f), y = cy + (int32_t)(fm_sinf(a) * 12.0f + 0.5f), dx, dy;
+        for (dy = -1; dy <= 1; dy++)
+            for (dx = -1; dx <= 1; dx++)
+                cv_pset(x + dx, y + dy, C_TXT);
+    }
+}
+
+static void preset_tag(char *t)          /* "09 REESE GROWL" */
+{
+    char name[24];
+    t[0] = (char)('0' + (set.preset + 1u) / 10u);
+    t[1] = (char)('0' + (set.preset + 1u) % 10u);
+    t[2] = ' ';
+    t[3] = 0;
+    upper(SPLFM_PRESETS[set.preset].name, name);
+    text_cat(t, name);
+}
+
+/* the header: the page tabs (or PLAY) and the preset, or a message for a moment */
+static void draw_header(uint32_t now)
+{
+    char t[32];
+    cv_begin(240, 20, C_BG);
+    if (now < ui.msg_until) {
+        int32_t x = cv_text(8, 2, &FONT_B, ui.msg[0], C_TXT);
+        cv_text(x + 8, 2, &FONT_B, ui.msg[1], C_CYAN);
+    } else if (pg.page == PG_PLAY) {
+        int32_t w = text_w(&FONT_XS, "PLAY") + 10, x;
+        cv_rect(8, 3, w, 14, C_CYAN);
+        cv_text(13, 2, &FONT_XS, "PLAY", C_BG);
+        t[0] = 0;
+        text_cat(t, "PRESET ");
+        t[7] = (char)('0' + (set.preset + 1u) / 10u);
+        t[8] = (char)('0' + (set.preset + 1u) % 10u);
+        t[9] = 0;
+        text_cat(t, " / 10");
+        x = 232 - text_w(&FONT_XS, t);
+        cv_text(x, 2, &FONT_XS, t, C_LBL);
+        if (FM1B_BLE)                    /* Bluetooth: lit while a computer or a device is connected */
+            cv_text(x - 8 - text_w(&FONT_XS, "BLE"), 2, &FONT_XS, "BLE",
+                    plat_ble_connected() || (FM1B_BLE_CENTRAL && plat_ble_device() == BLE_DEV_READY) ? C_CYAN : C_TRACK);
+    } else {
+        uint32_t i;
+        int32_t x = 6;
+        for (i = PG_OSC; i < PG_N; i++) {
+            int32_t w = text_w(&FONT_XS, PAGES[i].tab) + 8;
+            if (i == pg.page)
+                cv_rect(x, 3, w, 14, C_CYAN);
+            cv_text(x + 4, 2, &FONT_XS, PAGES[i].tab, i == pg.page ? C_BG : C_LBL);
+            x += w + 1;
+        }
+        preset_tag(t);
+        cv_text(232 - text_w(&FONT_XS, t), 2, &FONT_XS, t, C_LBL);
+    }
+    cv_blit(0, 0);
+}
+
+/* ---- the pages' displays (a 224 x 98 box at (8, 2) of a 240 x 102 strip) ---- */
+#define DX 8
+#define DY 2
+#define DH 98
+
+static void disp_osc(void)
+{
+    static int16_t ys[200];
+    float wtp = pg.p[SPLFM_WT_POS] * (float)(SPLFM_WT_FRAMES - 1u), ff;
+    int32_t fi = (int32_t)wtp, i, j;
+    if (fi > (int32_t)SPLFM_WT_FRAMES - 2)
+        fi = (int32_t)SPLFM_WT_FRAMES - 2;
+    ff = wtp - (float)fi;
+    for (j = 0; j < 7; j++) {            /* the bank behind: 7 of its 32 frames, sine to saw */
+        const splfm_wt_t *t = wt + (uint32_t)(j * 31 / 6) * (SPLFM_WT_SIZE + 1u);
+        int32_t ox = DX + 70 - j * 10, oy = DY + 26 + j * 4, px = 0, py = 0;
+        for (i = 0; i <= 96; i++) {
+            int32_t x = ox + i * 85 / 100, y = oy - t[(uint32_t)i * SPLFM_WT_SIZE / 97u] * 7 / 32767;
+            if (i)
+                cv_line(px, py, x, y, j == 6 ? C_BACK : C_TRACK);
+            px = x, py = y;
+        }
+    }
+    {                                    /* the frame WT POS picks, in front */
+        const splfm_wt_t *a = wt + (uint32_t)fi * (SPLFM_WT_SIZE + 1u), *b = a + (SPLFM_WT_SIZE + 1u);
+        for (i = 0; i < 200; i++) {
+            uint32_t k = (uint32_t)i * SPLFM_WT_SIZE / 200u;
+            float v = ((float)a[k] + ((float)b[k] - (float)a[k]) * ff) * (1.0f / 32767.0f);
+            ys[i] = (int16_t)(DY + 70 - (int32_t)(v * 20.0f));
+        }
+        ui_wave(ys, 200, DX + 12, 12, -1);
+    }
+}
+
+static void disp_fm(void)
+{
+    static int16_t ys[200];
+    static const float RATIOS[10] = {0.5f, 1, 1.5f, 2, 3, 4, 5, 6, 7, 8};
+    float ratio = RATIOS[clamp((int32_t)(pg.p[SPLFM_RATIO] + 0.5f), 0, 9)], idx = pg.p[SPLFM_FM_AMOUNT] * 3.2f * 0.16f * 6.2831853f;
+    float fb = pg.p[SPLFM_FM_FEEDBACK] * 1.2f, prev = 0.0f;
+    int32_t i;
+    for (i = 0; i < 200; i++) {
+        float t = (float)i / 200.0f * 2.5f;
+        float mod = fm_sinf(6.2831853f * ratio * t + fb * prev);
+        prev = mod;
+        if (i % 4 < 2)                   /* the modulator, dashed */
+            cv_pset(DX + 12 + i, DY + 58 - (int32_t)(mod * 12.0f), C_BACK);
+        ys[i] = (int16_t)(DY + 58 - (int32_t)(fm_sinf(6.2831853f * t + idx * mod) * 26.0f));
+    }
+    ui_wave(ys, 200, DX + 12, 12, -1);
+}
+
+static void disp_env(void)
+{
+    static int16_t ys[200];
+    float a = pg.p[SPLFM_ATTACK], d = pg.p[SPLFM_DECAY], s = pg.p[SPLFM_SUSTAIN], r = pg.p[SPLFM_RELEASE];
+    float hold = 0.6f, tot = a + d + hold + r, top = (float)(DY + 20), base = (float)(DY + 88), h = base - top;
+    int32_t i;
+    for (i = 0; i < 200; i++) {
+        float t = (float)i / 199.0f * tot, v;
+        if (t < a)
+            v = t / a;
+        else if (t < a + d)
+            v = s + (1.0f - s) * fm_expf(-4.0f * (t - a) / d);
+        else if (t < a + d + hold)
+            v = s + (1.0f - s) * fm_expf(-4.0f);
+        else
+            v = (s + (1.0f - s) * fm_expf(-4.0f)) * fm_expf(-4.0f * (t - a - d - hold) / r);
+        ys[i] = (int16_t)(base - v * h);
+    }
+    for (i = 0; i < 3; i++) {            /* the stages' edges */
+        float te = i == 0 ? a : i == 1 ? a + d : a + d + hold;
+        int32_t x = DX + 12 + (int32_t)(te / tot * 199.0f), y;
+        for (y = (int32_t)top; y < (int32_t)base; y += 3)
+            cv_pset(x, y, C_TRACK);
+    }
+    ui_wave(ys, 200, DX + 12, 12, (int32_t)base);
+}
+
+static float lfo_at(uint32_t shape, float ph)   /* the processor's lfo() */
+{
+    switch (shape) {
+    case 1: return ph < 0.5f ? ph * 4.0f - 1.0f : 3.0f - ph * 4.0f;
+    case 2: return ph < 0.5f ? 1.0f : -1.0f;
+    case 3: {                            /* S+H: steps (a fixed pattern, for the picture) */
+        static const float SH[8] = {0.6f, -0.3f, 0.9f, -0.8f, 0.1f, 0.7f, -0.6f, -0.1f};
+        return SH[(uint32_t)(ph * 8.0f) & 7u];
+    }
+    default: return fm_sinf(6.2831853f * ph);
+    }
+}
+static void disp_lfo(void)
+{
+    static int16_t ys[200];
+    uint32_t shape = (uint32_t)clamp((int32_t)(pg.p[SPLFM_LFO_SHAPE] + 0.5f), 0, 3);
+    float ph = (float)syn.lfo_phase * 2.3283064e-10f;   /* where the LFO is now (the audio's state, read only) */
+    int32_t i, x;
+    for (i = 0; i < 200; i++) {
+        float p = (float)i / 100.0f;
+        p -= (float)(int32_t)p;
+        ys[i] = (int16_t)(DY + 56 - (int32_t)(lfo_at(shape, shape == 3 ? (float)i / 200.0f : p) * 30.0f));
+    }
+    ui_wave(ys, 200, DX + 12, 12, -1);
+    x = (int32_t)(ph * 100.0f);
+    ui_dot(DX + 12 + x, ys[clamp(x, 0, 199)], C_CYAN, C_TXT);
+}
+
+static void disp_fx(void)
+{
+    static int16_t ys[108];
+    int32_t i, px, py;
+    float fc = pg.p[SPLFM_CUTOFF], k = 2.0f - 1.9f * pg.p[SPLFM_RES];
+    /* the X/Y pad: drive across, delay mix up */
+    frame_rect(DX + 6, DY + 16, 92, 78, RGB(11, 13, 16), C_CHIPBD);
+    for (i = 1; i < 4; i++) {
+        cv_rect(DX + 6 + i * 23, DY + 17, 1, 76, C_GRID);
+        cv_rect(DX + 7, DY + 16 + i * 19, 90, 1, C_GRID);
+    }
+    px = DX + 6 + (int32_t)(pg.p[SPLFM_DRIVE] * 91.0f);
+    py = DY + 93 - (int32_t)(pg.p[SPLFM_MIX] * 76.0f);
+    cv_rect(px, DY + 17, 1, 76, RGB(31, 76, 87));
+    cv_rect(DX + 7, py, 90, 1, RGB(31, 76, 87));
+    for (i = 2; i >= 0; i--)
+        ui_dot(DX + 6 + (int32_t)(pg.trail[i][0] * 91.0f), DY + 93 - (int32_t)(pg.trail[i][1] * 76.0f), scale565(C_CYAN, 90u),
+            scale565(C_CYAN, 120u));
+    ui_dot(px, py, C_CYAN, C_TXT);
+    cv_text(DX + 8, DY + 17, &FONT_XS, "Y MIX", C_LBL);
+    cv_text(DX + 8, DY + 79, &FONT_XS, "X DRIVE", C_LBL);
+    /* the filter's response, 30 Hz .. 18 kHz */
+    for (i = 0; i < 108; i++) {
+        float f = 30.0f * fm_powf(600.0f, (float)i / 107.0f), w = f / fc, m;
+        m = 1.0f / fm_sqrtf((1.0f - w * w) * (1.0f - w * w) + w * w * k * k);
+        ys[i] = (int16_t)clamp(DY + 44 - (int32_t)(20.0f * fm_log2f(m) * 0.30103f * 1.6f), DY + 20, DY + 94);
+    }
+    ui_wave(ys, 108, DX + 110, 110, DY + 96);
+    cv_text(DX + 112, DY + 17, &FONT_XS, "FILTER", C_LBL);
+}
+
+static int on_page(uint32_t pgi, int32_t id)   /* the parameter is one of the page's knobs or switches */
+{
+    uint32_t j;
+    for (j = 0; j < 4u; j++)
+        if (PAGES[pgi].knob[j] == id)
+            return 1;
+    return PAGES[pgi].chip[0] == id || PAGES[pgi].chip[1] == id;
+}
+
+static void draw_display(uint32_t now)
+{
+    char t[24], s[40];
+    const page_t *p = &PAGES[pg.page];
+    cv_begin(240, 102, C_BG);
+    frame_rect(DX, DY, VW, DH, C_BOX, C_BORDER);
+    if (pg.page != PG_FX)
+        ui_grid(DX, DY, VW, DH, 28, 24);
+    switch (pg.page) {
+    case PG_OSC: disp_osc(); break;
+    case PG_FM: disp_fm(); break;
+    case PG_ENV: disp_env(); break;
+    case PG_LFO: disp_lfo(); break;
+    case PG_FX: disp_fx(); break;
+    }
+    cv_rect(DX + 1, DY + 1, VW - 2, 15, C_BOX);   /* the title bar, over the picture */
+    cv_text(DX + 5, DY + 1, &FONT_XS, p->title, C_CYAN);
+    s[0] = 0;
+    if (pg.flash_id >= 0 && now < pg.flash_until && on_page(pg.page, pg.flash_id)) {   /* turned last, for a moment */
+        text_cat(s, P_LABEL[pg.flash_id]);
+        text_cat(s, " ");
+        p_text((uint32_t)pg.flash_id, pg.p[pg.flash_id], t);
+        text_cat(s, t);
+        cv_text(DX + VW - 5 - text_w(&FONT_XS, s), DY + 1, &FONT_XS, s, C_TXT);
+    }
+    cv_blit(0, 20);
+}
+
+static void draw_knobs(uint32_t now)
+{
+    const page_t *p = &PAGES[pg.page];
+    uint32_t j;
+    char t[16];
+    cv_begin(240, 62, C_BG);
+    for (j = 0; j < 4u; j++) {
+        int32_t x = 8 + (int32_t)j * 56, id = p->knob[j], lit = id >= 0 && id == pg.flash_id && now < pg.flash_until;
+        const char *label = id >= 0 ? P_LABEL[id] : "FREE";
+        if (lit)
+            cv_rect(x, 0, 54, 62, C_LITBG);
+        ui_ring(x + 27, 16, id >= 0 ? p_norm((uint32_t)id, pg.p[id]) : 0.0f, lit);
+        if (id >= 0)
+            p_text((uint32_t)id, pg.p[id], t);
+        else
+            t[0] = '-', t[1] = 0;
+        cv_text(x + 27 - text_w(&FONT_B, t) / 2, 29, &FONT_B, t, C_TXT);
+        cv_text(x + 27 - text_w(&FONT_XS, label) / 2, 45, &FONT_XS, label, C_LBL);
+        if (pg.page == PG_FX && (j == 2u || j == 3u))   /* the X/Y pad's knobs */
+            cv_text(x + 3, 0, &FONT_XS, j == 2u ? "X" : "Y", C_CYAN);
+    }
+    cv_blit(0, 122);
+}
+
+static void ui_footer(int32_t y, int left_preset)
+{
+    char t[40], v[12];
+    uint32_t pct = plat_master() * 100u / 4096u;
+    t[0] = 0;
+    if (pg.detail) {                     /* GLO: where the CPU goes (voice, fx, limiter) */
+        static const char *const N[DSP_N] = {"VC ", "  FX ", "  LM "};
+        uint32_t i;
+        for (i = 0; i < DSP_N; i++) {
+            text_cat(t, N[i]);
+            int_text(dsp_pct[i], v);
+            text_cat(t, v);
+        }
+    } else if (left_preset) {
+        text_cat(t, "PRESET ");
+        v[0] = (char)('0' + (set.preset + 1u) / 10u);
+        v[1] = (char)('0' + (set.preset + 1u) % 10u);
+        v[2] = 0;
+        text_cat(t, v);
+        text_cat(t, " / 10");
+    } else {
+        text_cat(t, "COLOR ");
+        text_cat(t, PAL_NAME[set.palette]);
+    }
+    cv_text(8, y, &FONT_XS, t, C_LBL2);
+    t[0] = 0;
+    text_cat(t, "VOL ");
+    int_text((int32_t)pct, v);
+    text_cat(t, v);
+    text_cat(t, "%  CPU ");
+    int_text((int32_t)plat_cpu_pct(), v);
+    text_cat(t, v);
+    text_cat(t, "%");
+    cv_text(232 - text_w(&FONT_XS, t), y, &FONT_XS, t, C_LBL2);
+}
+
+static void draw_chips(void)
+{
+    const page_t *p = &PAGES[pg.page];
+    uint32_t j;
+    char t[16];
+    cv_begin(240, 56, C_BG);
+    if (p->chip[0] < 0)
+        cv_text(12, 4, &FONT_XS, "NO SWITCHES ON THIS PAGE", C_LBL2);
+    for (j = 0; j < 2u; j++) {
+        int32_t id = p->chip[j], x = 8 + (int32_t)j * 114;
+        if (id < 0)
+            continue;
+        frame_rect(x, 2, 110, 20, C_CHIP, C_CHIPBD);
+        x = cv_text(x + 5, 4, &FONT_XS, j ? "ALGO" : "SEL", C_LBL2);
+        cv_text(x + 5, 4, &FONT_XS, P_LABEL[id], C_LBL);
+        p_text((uint32_t)id, pg.p[id], t);
+        cv_text(8 + (int32_t)j * 114 + 105 - text_w(&FONT_B, t), 3, &FONT_B, t, C_TXT);
+    }
+    cv_rect(8, 30, 224, 1, C_BORDER);
+    ui_footer(34, 1);
+    cv_blit(0, 184);
+}
+
+/* ---- the Play view ---- */
+static int16_t scope_snap[SCOPE_N] PLAT_POOL;   /* (16 KB with the ring and the window: in the pool, RAM kept for F2b) */
+static float hann[512] PLAT_POOL;
+
+static void draw_play_name(void)
+{
+    char t[40], v[8];
+    int32_t note = sounding;
+    cv_begin(240, 52, C_BG);
+    upper(SPLFM_PRESETS[set.preset].name, t);
+    cv_text(8, 0, &FONT_L, t, C_TXT);
+    t[0] = 0;
+    text_cat(t, "NOTE ");
+    if (note >= 0)
+        note_name(note, v);
+    else
+        v[0] = '-', v[1] = 0;
+    text_cat(t, v);
+    text_cat(t, "   OCT ");
+    octave_text(v);
+    text_cat(t, v);
+    text_cat(t, "   ");
+    text_cat(t, PAL_NAME[set.palette]);
+    cv_text(9, 34, &FONT_XS, t, C_LBL);
+    if (pg.flash_id >= 0 && plat_ms() < pg.flash_until) {   /* a knob turned here: the last page's parameter */
+        char s[32];
+        s[0] = 0;
+        text_cat(s, P_LABEL[pg.flash_id]);
+        text_cat(s, " ");
+        p_text((uint32_t)pg.flash_id, pg.p[pg.flash_id], v);
+        text_cat(s, v);
+        cv_text(232 - text_w(&FONT_XS, s), 34, &FONT_XS, s, C_TXT);
+    }
+    cv_blit(0, 20);
+}
+
+static void scope_take(void)             /* the latest output, from the audio interrupt's ring */
+{
+    uint32_t w = scope_w, i;
+    for (i = 0; i < SCOPE_N; i++)
+        scope_snap[i] = scope_ring[(w - SCOPE_N + i) & (SCOPE_N - 1u)];
+}
+
+static void draw_scope(int32_t y0, int32_t h)
+{
+    static int16_t ys[VW - 2];
+    int32_t i, t0 = 0, mid = y0 + h / 2, peak = 1, span, look;
+    float g, f = (float)syn.freq, step;
+    /* two cycles of the note playing (the engine's pitch, read only), 5 to 90 ms; the trigger looks back a cycle */
+    span = clamp((int32_t)(2.0f * (float)SR / (f > 1.0f ? f : 1.0f)), 222, (int32_t)SCOPE_N / 2 - 8);
+    look = clamp(span / 2 + 8, 16, (int32_t)SCOPE_N / 2);
+    step = (float)span / (float)(VW - 2);
+    frame_rect(DX, y0, VW, h, C_BOX, C_BORDER);
+    ui_grid(DX, y0, VW, h, 28, 26);
+    cv_rect(DX + 1, mid, VW - 2, 1, RGB(35, 40, 49));
+    t0 = (int32_t)SCOPE_N - span - look;
+    for (i = t0 + look; i > t0; i--)     /* the last rising zero crossing that leaves room: the trace stands still */
+        if (scope_snap[i - 1] < 0 && scope_snap[i] >= 0) {
+            t0 = i;
+            break;
+        }
+    for (i = 0; i < span; i++) {
+        int32_t a = scope_snap[t0 + i];
+        a = a < 0 ? -a : a;
+        peak = a > peak ? a : peak;
+    }
+    g = (float)(h / 2 - 8) / (float)(peak > 800 ? peak : 800);   /* auto gain, smoothed: quiet notes fill it too */
+    pg.scope_gain += (g - pg.scope_gain) * 0.25f;
+    for (i = 0; i < VW - 2; i++) {
+        int32_t v = scope_snap[t0 + (int32_t)((float)i * step)];
+        ys[i] = (int16_t)clamp(mid - (int32_t)((float)v * pg.scope_gain), y0 + 3, y0 + h - 4);
+    }
+    ui_wave(ys, VW - 2, DX + 1, 1, y0 + h - 2);
+}
+
+static void draw_bars(int32_t y0, int32_t h)
+{
+    static const uint16_t F[28] = {60, 80, 105, 140, 185, 245, 320, 420, 550, 720, 940, 1230, 1600, 2050, 2600, 3300,
+                                   4150, 5200, 6400, 7800, 9300, 10800, 12400, 14000, 15500, 17000, 18500, 20000};
+    uint32_t b, i;
+    for (b = 0; b < 28u; b++) {          /* Goertzel at each band's centre, over the last 512 samples, Hann-windowed */
+        float c = 2.0f * fm_cosf(6.2831853f * (float)F[b] / (float)SR), s1 = 0, s2 = 0, m, db, lv;
+        int32_t bh, x;
+        for (i = 0; i < 512u; i++) {
+            float s0 = (float)scope_snap[SCOPE_N - 512u + i] * (1.0f / 32768.0f) * hann[i] + c * s1 - s2;
+            s2 = s1;
+            s1 = s0;
+        }
+        m = s1 * s1 + s2 * s2 - c * s1 * s2;
+        db = 10.0f * fm_log2f(m + 1e-12f) * 0.30103f;
+        lv = fm_clampf((db + 30.0f) / 52.0f, 0.0f, 1.0f);
+        pg.bars[b] = lv > pg.bars[b] ? lv : pg.bars[b] * 0.82f;
+        bh = 2 + (int32_t)(pg.bars[b] * (float)(h - 3));
+        x = DX + (int32_t)b * 8;
+        cv_rect(x, y0 + h - bh, 6, bh, grad[clamp((int32_t)b * 8 + 3, 0, VW - 1)]);
+        cv_rect(x, y0 + h - bh, 6, 1, white_mix(grad[clamp((int32_t)b * 8 + 3, 0, VW - 1)]));
+    }
+}
+
+static void draw_play_viz(void)
+{
+    scope_take();
+    cv_begin(240, 144, C_BG);
+    if (pg.view == 0) {
+        draw_scope(2, 106);
+        draw_bars(114, 28);
+    } else if (pg.view == 1) {
+        draw_scope(2, 140);
+    } else {
+        frame_rect(DX, 2, VW, 140, C_BOX, C_BORDER);
+        ui_grid(DX, 2, VW, 140, 28, 28);
+        draw_bars(6, 134);
+    }
+    cv_blit(0, 72);
+}
+
+static void draw_play_footer(void)
+{
+    cv_begin(240, 24, C_BG);
+    cv_rect(8, 2, 224, 1, C_BORDER);
+    ui_footer(6, 0);
+    cv_blit(0, 216);
+}
+
+/* the whole screen, or (live) only what moves */
+static void ui_draw(int live)
+{
+    uint32_t now = plat_ms();
+    if (pg.page == PG_PLAY) {
+        if (!live) {
+            draw_header(now);
+            draw_play_name();
+            draw_play_footer();
+        }
+        draw_play_viz();
+        return;
+    }
+    if (!live) {
+        draw_header(now);
+        draw_knobs(now);
+        draw_chips();
+    }
+    draw_display(now);
+}
+
+static int ui_live(void)                 /* a display that moves by itself: redrawn about 30 times a second */
+{
+    return pg.page == PG_PLAY || pg.page == PG_LFO;
+}
+
+static void ui_init(void)              /* (every start: the host simulator's reboot keeps the statics) */
+{
+    uint32_t i;
+    pg.page = PG_PLAY;
+    pg.last_page = PG_OSC;
+    pg.view = 0;
+    pg.detail = 0;
+    pg.flash_id = -1;
+    for (i = 0; i < 512u; i++)
+        hann[i] = 0.5f - 0.5f * fm_cosf(6.2831853f * (float)i / 511.0f);
+    palette_build(set.palette);
+    patch_from_preset();
+    pg.trail[0][0] = pg.trail[1][0] = pg.trail[2][0] = pg.p[SPLFM_DRIVE];
+    pg.trail[0][1] = pg.trail[1][1] = pg.trail[2][1] = pg.p[SPLFM_MIX];
+}
+
+/* -------------------------------------------------------------- the input --- */
+static int ui_button(uint32_t k)        /* 1: it was a page's or the Play view's */
+{
+    uint32_t i;
+    for (i = 0; i < PG_N; i++)
+        if (PAGE_BTN[i] == k) {
+            if (i == PG_PLAY)
+                pg.page = pg.page == PG_PLAY ? pg.last_page : PG_PLAY;
+            else if (pg.page == i)
+                pg.page = PG_PLAY;
+            else
+                pg.page = (uint8_t)(pg.last_page = (uint8_t)i);
+            if (ann_on()) {
+                ann_say(pg.page == PG_PLAY ? "PLAY VIEW" : PAGES[pg.page].tab, 0, ANN_NOW);
+            }
+            ui.redraw = 1;
+            return 1;
+        }
+    if (k == B_GLO) {
+        pg.detail ^= 1u;
+        ui.redraw = 1;
+        return 1;
+    }
+    return 0;
+}
+
+static void palette_step(int32_t e)
+{
+    set.palette = (uint8_t)((((int32_t)set.palette + e) % (int32_t)NPAL + (int32_t)NPAL) % (int32_t)NPAL);
+    set_dirty = 1;
+    palette_build(set.palette);
+    app_say("COLOR", PAL_NAME[set.palette]);
+}
+
+static int ui_encoder(uint32_t k, int32_t e)   /* 1: used */
+{
+    const page_t *p = &PAGES[pg.page == PG_PLAY ? pg.last_page : pg.page];
+    if (k >= EN_K1 && k <= EN_K4) {
+        int32_t id = p->knob[k - EN_K1];
+        if (id >= 0)
+            knob_turn((uint32_t)id, e);
+        return 1;
+    }
+    if (k == EN_SELECT || k == EN_ALGO) {
+        if (pg.page == PG_PLAY) {
+            if (k == EN_SELECT) {
+                pg.view = (uint8_t)(((int32_t)pg.view + e % 3 + 3) % 3);
+                ui.redraw = 1;
+            } else {
+                palette_step(e);
+            }
+            return 1;
+        }
+        if (p->chip[k == EN_ALGO] >= 0)
+            chip_turn((uint32_t)p->chip[k == EN_ALGO], e);
+        return 1;
+    }
+    return 0;
+}

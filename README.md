@@ -3,10 +3,10 @@
 **SPLFM** is the wavetable + FM synth from the [SPLNTR Lab](https://www.splntr-microtools.com/lab), built as custom
 firmware for the M-VAVE FM-1. One C DSP core powers both the firmware and the browser version on the Lab page.
 
-Status: **pre-alpha (Phase F2a: the engine, ported exactly)**. The keys and MIDI play the SPLFM Mini engine
-(`app/core/`, splfm-core: wavetables, 2-operator FM, filter, envelope, LFO, drive and ping-pong delay) with the Lab
-page's ten presets, tested sample by sample against the browser's (`tests/core/`). The screen is still the
-bring-up view; the device's own controls come in Phase F3. For testers only.
+Status: **pre-alpha (Phase F3's UI on the F2a engine)**. The keys and MIDI play the SPLFM Mini engine
+(`app/core/`, splfm-core, tested sample by sample against the browser's in `tests/core/`) with the Lab page's ten
+presets, and the FM-1's screen has the Lab's five pages (OSC, FM, ENV, LFO, FX) on K1-K4, SELECT and ALGO, plus a
+Play view with a live oscilloscope and spectrum in five color palettes (`app/ui.c`). For testers only.
 
 - **Build / install:** [BUILDING.md](BUILDING.md). Every push builds `splfm.fwsc` in CI (Actions › ci › artifacts).
 - **Credits and licences:** [CREDITS.md](CREDITS.md), `LICENSES/`.
