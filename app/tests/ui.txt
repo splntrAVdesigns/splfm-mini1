@@ -217,9 +217,36 @@ midi B0 7B 00
 tap ENV
 wait 30
 expect page 0
-# LFO again: the MATRIX (SELECT the slot; K1 source, K2 target, K3 amount)
+# LFO 1's sync and BPM (K3, K4)
 tap LFO
 wait 30
+turn K3 6
+wait 30
+expect param70 6000
+turn K4 -30
+wait 30
+expect param77 90000
+expect engine77 90000
+# LFO again: LFO 2 (rate, sync, shape, mode; its target on SELECT, its amount on ALGO)
+tap LFO
+wait 30
+expect page 11
+turn K2 9
+turn K3 2
+turn K4 1
+wait 30
+expect param73 9000
+expect param72 2000
+expect param74 1000
+turn ALGO 20
+wait 30
+expect param76 400
+expect engine76 400
+midi 90 30 64
+wait 300
+shot ui-lfo2.png
+midi B0 7B 00
+# LFO a third time: the MATRIX (SELECT the slot; K1 source, K2 target, K3 amount)
 tap LFO
 wait 30
 expect page 10

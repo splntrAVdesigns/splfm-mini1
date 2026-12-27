@@ -50,12 +50,13 @@ page's two switches on SELECT and ALGO.
 | OSC | EDIT | The table's frames, the frame WT POS picks lit in front (warped as it sounds) | WT pos, semi, fine, level | Table · warp |
 | FM | SEL | The modulator (dotted) bending the carrier | Ratio, amount, feedback, op env | – |
 | ENV | ENV | The amp envelope's curve | Attack, decay, sustain, release | Retrigger · – |
-| LFO | LFO | The LFO's waveform, a dot moving at its rate | Rate, amount | Destination · shape |
+| LFO | LFO | The LFO's waveform, a dot moving at its rate, and its note value when synced | Rate, amount, sync, BPM | Destination · shape |
+| LFO 2 | LFO twice | LFO 2's waveform and where it is (the latest note's, in RETRIG), its note value when synced, and its route | Rate, sync, shape, mode | Target · amount |
 | FX | FX | The X/Y pad (drive across, delay mix up) and the filter's curve | Cutoff, res, drive (X), delay mix (Y) | Delay time · feedback |
 | VOICE | EDIT twice | The voices, lit with their notes while they sound, and the unison copies across the stereo field | Unison, detune, spread, warp amount | Mode (MONO, POLY 4, ECO 8) · octave |
 | SUB | EDIT three times | The sub's wave under the note's, and the noise, brighter or darker with its color | Sub level, noise level, noise color, key tracking | Sub octave (−1, −2) · sub wave (sine, square) |
 | MOD ENV | ENV twice | The MOD ENV's curve (upside down for a negative amount) and where it goes | Attack, decay, sustain, release | Target · amount |
-| MATRIX | LFO twice | The 8 slots: source > target, and each amount as a bar from the middle; the slot on the knobs is framed | The slot's source, target, amount · – | Slot · – |
+| MATRIX | LFO three times | The 8 slots: source > target, and each amount as a bar from the middle; the slot on the knobs is framed | The slot's source, target, amount · – | Slot · – |
 | FILTER | FX twice | The filter's response, its cutoff marked, and dotted lines where key tracking moves it an octave either way | Cutoff, res, filter drive, key tracking | Type (LP 12, LP 24, BP, HP, NOTCH) · – |
 
 ![The OSC page: the wavetable display, WT POS 70 % lit on K1, octave and retrigger on the switches](img/screen-osc.png "The OSC page")
@@ -106,7 +107,15 @@ The warp's amount is K4 on the VOICE page.
 
 **Modulation.** Two sources move other sounds' settings while you play, each note on its own:
 - **MOD ENV** (ENV twice) is a second ADSR. It starts with each note and lets go when the note does. **TO** (SELECT) picks what it moves, and **AMT** (ALGO) how far and which way, −100 % to +100 %. At 0 it is off. A pluck: attack 1 ms, decay 200 ms, sustain 0, TO CUTOFF, AMT +60 %.
-- **MATRIX** (LFO twice) has 8 slots. SELECT picks the slot; K1 is its **SOURCE** (OFF, MOD ENV or LFO), K2 its **TARGET** and K3 its **AMOUNT**. The LFO here is the LFO page's (its rate and shape), at full depth: the LFO page's own AMOUNT is only for its own destination.
+- **LFO 2** (LFO twice) is a second LFO with its own route: **TO** (SELECT) and **AMT** (ALGO), as the MOD ENV's. K1 **RATE**, K2 **SYNC**, K3 **SHAPE** (sine, triangle, square, S&H) and K4 **MODE**:
+  - **RETRIG** (the default) gives each note its own LFO 2, starting from the top at its note-on, so every note's wobble begins the same way.
+  - **FREE** runs one LFO 2 for all the notes, which keeps running between notes.
+- **MATRIX** (LFO three times) has 8 slots. SELECT picks the slot; K1 is its **SOURCE** (OFF, MOD ENV, LFO 1 or LFO 2), K2 its **TARGET** and K3 its **AMOUNT**. The LFOs here are at full depth: LFO 1's own AMOUNT is only for its own destination.
+
+**Tempo sync.** Both LFOs can follow a tempo. **SYNC** (LFO 1's K3, LFO 2's K2) picks a note value from 1/32 to 4 bars, with dotted (D) and triplet (T) values; at OFF the RATE knob sets the speed, and while synced RATE shows SYNC. The tempo is the patch's **BPM** (LFO 1's K4, 40 to 240, saved with the sound). From F4 an incoming MIDI clock will set it. The LFOs keep their own phase: they run at the tempo, not yet in step with a sequencer's beat.
+
+![The LFO 2 page: a triangle at 1/8D, RETRIG, to warp at +60 %](img/screen-lfo2.png "The LFO 2 page")
+
 - **Targets:** PITCH (±24 semitones at full), WT POS, FM AMT, FM FB, CUTOFF (±7 octaves), RES, LEVEL (down to silence, or up to double), WARP (when a warp is on), SUB and NOISE.
 - Several routes to one target add up. The settings move once every 2.9 ms (the LFO's rate of change too), smoothly enough for sweeps and plucks.
 - In every preset all routes are off, so the Lab's ten sound as on the website.
@@ -125,7 +134,7 @@ CPU, the share of its time the sound takes.
 | Control | What it does |
 | --- | --- |
 | Keys | Play SPLFM, louder the harder they land. Each key also sends its note with its velocity over USB and Bluetooth, on channel 1. Press a held key harder to send aftertouch. In MONO one note sounds at a time (the last key pressed); POLY and ECO play chords (see Voices). |
-| EDIT · SEL · ENV · LFO · FX | Open the OSC, FM, ENV, LFO and FX pages. Press the open page's button again for the Play view; EDIT goes OSC, VOICE, SUB, then the Play view; FX goes FX, FILTER, then the Play view; ENV goes ENV, MOD ENV; LFO goes LFO, MATRIX. |
+| EDIT · SEL · ENV · LFO · FX | Open the OSC, FM, ENV, LFO and FX pages. Press the open page's button again for the Play view; EDIT goes OSC, VOICE, SUB, then the Play view; FX goes FX, FILTER, then the Play view; ENV goes ENV, MOD ENV; LFO goes LFO, LFO 2, MATRIX. |
 | HOME | The Play view, and from it back to the last page. |
 | K1 – K4 | The page's four knobs. On the Play view they're the last page's, and the value shows by the note. |
 | SELECT · ALGO | The page's two switches. On the Play view, SELECT shows the scope and bars, the scope, or the bars, and ALGO picks the displays' colors (below). |

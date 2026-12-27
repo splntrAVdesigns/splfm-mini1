@@ -9,7 +9,7 @@
 static int32_t iround(float v) { return (int32_t)(v < 0.0f ? v - 0.5f : v + 0.5f); }
 
 /* ------------------------------------------------------------------ pages --- */
-enum { PG_PLAY, PG_OSC, PG_FM, PG_ENV, PG_LFO, PG_FX, PG_VOICE, PG_SUB, PG_FILTER, PG_MENV, PG_MATRIX, PG_N };
+enum { PG_PLAY, PG_OSC, PG_FM, PG_ENV, PG_LFO, PG_FX, PG_VOICE, PG_SUB, PG_FILTER, PG_MENV, PG_MATRIX, PG_LFO2, PG_N };
 typedef struct {
     const char *tab, *title;
     int8_t knob[4];                      /* K1-K4: SPLFM_* ids, -1 free */
@@ -20,7 +20,7 @@ static const page_t PAGES[PG_N] = {
     {"OSC", "WAVETABLE", {SPLFM_WT_POS, SPLFM_SEMI, SPLFM_FINE, SPLFM_LEVEL}, {SPLFM_TABLE, SPLFM_WARP}},
     {"FM", "FM OPERATOR  B > A", {SPLFM_RATIO, SPLFM_FM_AMOUNT, SPLFM_FM_FEEDBACK, SPLFM_OP_ENV}, {-1, -1}},
     {"ENV", "AMP ENVELOPE  ADSR", {SPLFM_ATTACK, SPLFM_DECAY, SPLFM_SUSTAIN, SPLFM_RELEASE}, {SPLFM_RETRIG, -1}},
-    {"LFO", "LFO 1", {SPLFM_LFO_RATE, SPLFM_LFO_AMOUNT, -1, -1}, {SPLFM_LFO_DEST, SPLFM_LFO_SHAPE}},
+    {"LFO", "LFO 1", {SPLFM_LFO_RATE, SPLFM_LFO_AMOUNT, SPLFM_LFO_SYNC, SPLFM_BPM}, {SPLFM_LFO_DEST, SPLFM_LFO_SHAPE}},
     {"FX", "FILTER  DRIVE  DELAY", {SPLFM_CUTOFF, SPLFM_RES, SPLFM_DRIVE, SPLFM_MIX}, {SPLFM_DELAY_TIME, SPLFM_FEEDBACK}},
     {"VOICE", "VOICES  UNISON", {SPLFM_UNISON, SPLFM_DETUNE, SPLFM_SPREAD, SPLFM_WARP_AMT}, {SPLFM_VOICES, SPLFM_OCTAVE}},
     {"SUB", "SUB OSC  NOISE", {SPLFM_SUB_LEVEL, SPLFM_NOISE_LEVEL, SPLFM_NOISE_COLOR, SPLFM_NOISE_TRACK}, {SPLFM_SUB_OCT, SPLFM_SUB_SHAPE}},
@@ -28,11 +28,12 @@ static const page_t PAGES[PG_N] = {
     {"MOD ENV", "MOD ENVELOPE  ADSR", {SPLFM_MENV_ATTACK, SPLFM_MENV_DECAY, SPLFM_MENV_SUSTAIN, SPLFM_MENV_RELEASE},
      {SPLFM_MENV_DEST, SPLFM_MENV_AMT}},
     {"MATRIX", "MOD MATRIX", {-1, -1, -1, -1}, {-1, -1}},   /* (its knobs are the slot's: page_of) */
+    {"LFO 2", "LFO 2", {SPLFM_LFO2_RATE, SPLFM_LFO2_SYNC, SPLFM_LFO2_SHAPE, SPLFM_LFO2_MODE}, {SPLFM_LFO2_DEST, SPLFM_LFO2_AMT}},
 };
 /* the button that opens each page (pressed again, or HOME: the Play view). VOICE and SUB are OSC's second and
  * third pages: EDIT goes OSC -> VOICE -> SUB -> the Play view */
-static const uint8_t PAGE_BTN[PG_N] = {B_HOME, B_EDIT, B_SEL, B_ENV, B_LFO, B_FX, 0xFFu, 0xFFu, 0xFFu, 0xFFu, 0xFFu};
-/* the second (and third) pages: FILTER is FX's, MOD ENV is ENV's, MATRIX is LFO's, VOICE and SUB are EDIT's. Each
+static const uint8_t PAGE_BTN[PG_N] = {B_HOME, B_EDIT, B_SEL, B_ENV, B_LFO, B_FX, 0xFFu, 0xFFu, 0xFFu, 0xFFu, 0xFFu, 0xFFu};
+/* the second (and third) pages: FILTER is FX's, MOD ENV is ENV's, LFO 2 and MATRIX are LFO's, VOICE and SUB EDIT's. Each
  * shows in its first page's tab */
 static uint32_t page_parent(uint32_t pgi)
 {
@@ -40,7 +41,7 @@ static uint32_t page_parent(uint32_t pgi)
     case PG_VOICE: case PG_SUB: return PG_OSC;
     case PG_FILTER: return PG_FX;
     case PG_MENV: return PG_ENV;
-    case PG_MATRIX: return PG_LFO;
+    case PG_LFO2: case PG_MATRIX: return PG_LFO;
     default: return pgi;
     }
 }
@@ -59,11 +60,12 @@ static const char *const P_LABEL[SPLFM_NPARAM] = {
     "SOURCE", "TARGET", "AMOUNT",
     "SOURCE", "TARGET", "AMOUNT",
     "SOURCE", "TARGET", "AMOUNT",
-    "SOURCE", "TARGET", "AMOUNT",};
+    "SOURCE", "TARGET", "AMOUNT",
+    "SYNC", "RATE", "SHAPE", "SYNC", "MODE", "TO", "AMT", "BPM"};
 static uint32_t p_exp(uint32_t id)       /* knob travel is logarithmic (times, frequencies) */
 {
     return id == SPLFM_ATTACK || id == SPLFM_DECAY || id == SPLFM_RELEASE || id == SPLFM_LFO_RATE || id == SPLFM_CUTOFF ||
-           id == SPLFM_MENV_ATTACK || id == SPLFM_MENV_DECAY || id == SPLFM_MENV_RELEASE;
+           id == SPLFM_MENV_ATTACK || id == SPLFM_MENV_DECAY || id == SPLFM_MENV_RELEASE || id == SPLFM_LFO2_RATE;
 }
 
 /* ---------------------------------------------------------------- palettes --- */
@@ -208,7 +210,14 @@ static void p_text(uint32_t id, float v, char *b)   /* params.ts fmt(), in the F
     case SPLFM_RETRIG: text_cat(b, r ? "ON" : "OFF"); return;
     case SPLFM_RATIO: text_cat(b, RATIO[clamp(r, 0, 9)]); return;
     case SPLFM_LFO_DEST: text_cat(b, DEST[clamp(r, 0, 3)]); return;
-    case SPLFM_LFO_SHAPE: text_cat(b, SHAPE[clamp(r, 0, 3)]); return;
+    case SPLFM_LFO_SHAPE: case SPLFM_LFO2_SHAPE: text_cat(b, SHAPE[clamp(r, 0, 3)]); return;
+    case SPLFM_LFO_SYNC: case SPLFM_LFO2_SYNC: text_cat(b, SPLFM_SYNC_NAMES[clamp(r, 0, (int32_t)SPLFM_NSYNC - 1)]); return;
+    case SPLFM_LFO2_MODE: text_cat(b, r ? "FREE" : "RETRIG"); return;
+    case SPLFM_BPM:
+        int_text(r, t);
+        text_cat(b, t);
+        text_cat(b, " BPM");
+        return;
     case SPLFM_DELAY_TIME: text_cat(b, TIME[clamp(r, 0, 3)]); return;
     case SPLFM_FEEDBACK: text_cat(b, FB[clamp(r, 0, 3)]); return;
     case SPLFM_VOICES: text_cat(b, r == 2 ? "ECO 8" : r == 1 ? "POLY 4" : "MONO"); return;
@@ -224,6 +233,7 @@ static void p_text(uint32_t id, float v, char *b)   /* params.ts fmt(), in the F
         return;
     }
     case SPLFM_SUB_OCT: text_cat(b, r <= -2 ? "-2 OCT" : "-1 OCT"); return;
+    case SPLFM_LFO2_AMT:
     case SPLFM_MENV_AMT:
         if (v > 0.0f) text_cat(b, "+");
         else if (v < 0.0f) text_cat(b, "-");
@@ -231,6 +241,7 @@ static void p_text(uint32_t id, float v, char *b)   /* params.ts fmt(), in the F
         text_cat(b, t);
         text_cat(b, "%");
         return;
+    case SPLFM_LFO2_DEST:
     case SPLFM_MENV_DEST: text_cat(b, SPLFM_MT_NAMES[clamp(r, 0, (int32_t)SPLFM_NMT - 1)]); return;
     case SPLFM_SUB_SHAPE: text_cat(b, r ? "SQR" : "SINE"); return;
     case SPLFM_UNISON:
@@ -261,7 +272,11 @@ static void p_text(uint32_t id, float v, char *b)   /* params.ts fmt(), in the F
             text_cat(b, " S");
         }
         return;
-    case SPLFM_LFO_RATE:
+    case SPLFM_LFO_RATE: case SPLFM_LFO2_RATE:
+        if (iround(pg.p[id == SPLFM_LFO_RATE ? SPLFM_LFO_SYNC : SPLFM_LFO2_SYNC]) > 0) {   /* the tempo sets it */
+            text_cat(b, "SYNC");
+            return;
+        }
         fix_text(v, v < 10.0f ? 2u : 1u, t);
         text_cat(b, t);
         text_cat(b, " HZ");
@@ -278,7 +293,7 @@ static void p_text(uint32_t id, float v, char *b)   /* params.ts fmt(), in the F
         }
         return;
     default:
-        if (id >= SPLFM_MOD_BASE) {      /* the matrix's: as the MOD ENV's route */
+        if (id >= SPLFM_MOD_BASE && id < SPLFM_LFO_SYNC) {   /* the matrix's: as the MOD ENV's route */
             uint32_t f = (id - SPLFM_MOD_BASE) % 3u;
             if (f == 0u) {
                 text_cat(b, SPLFM_MSRC_NAMES[clamp(r, 0, (int32_t)SPLFM_NMSRC - 1)]);
@@ -604,7 +619,7 @@ static void disp_menv(void)
 /* MATRIX: the 8 slots, 2 x 4: source > target, and the amount as a bar from the middle (the slot on the knobs framed) */
 static void disp_matrix(void)
 {
-    static const char *const SRC[SPLFM_NMSRC] = {"--", "ENV", "LFO"};
+    static const char *const SRC[SPLFM_NMSRC] = {"--", "ENV", "LFO1", "LFO2"};
     uint32_t k;
     for (k = 0; k < SPLFM_MOD_SLOTS; k++) {
         int32_t x = DX + 4 + (int32_t)(k / 4u) * 110, y = DY + 18 + (int32_t)(k % 4u) * 20, cx = x + 53, bw;
@@ -644,20 +659,59 @@ static float lfo_at(uint32_t shape, float ph)   /* the processor's lfo() */
     default: return fm_sinf(6.2831853f * ph);
     }
 }
-static void disp_lfo(void)
+/* the tempo a synced LFO follows, bottom left: "1/8 AT 120 BPM" */
+static void sync_note(uint32_t sync_id)
+{
+    char t[32], v[12];
+    int32_t k = iround(pg.p[sync_id]);
+    if (k <= 0)
+        return;
+    t[0] = 0;
+    text_cat(t, SPLFM_SYNC_NAMES[clamp(k, 0, (int32_t)SPLFM_NSYNC - 1)]);
+    text_cat(t, " AT ");
+    p_text(SPLFM_BPM, pg.p[SPLFM_BPM], v);
+    text_cat(t, v);
+    cv_text(DX + 8, DY + 84, &FONT_XS, t, C_CYAN);
+}
+static void lfo_draw(uint32_t shape_id, uint32_t phase)   /* the shape, two cycles, and a dot where it is now */
 {
     static int16_t ys[200];
-    uint32_t shape = (uint32_t)clamp((int32_t)(pg.p[SPLFM_LFO_SHAPE] + 0.5f), 0, 3);
-    float ph = (float)syn.lfo_phase * 2.3283064e-10f;   /* where the LFO is now (the audio's state, read only) */
+    uint32_t shape = (uint32_t)clamp((int32_t)(pg.p[shape_id] + 0.5f), 0, 3);
+    float ph = (float)phase * 2.3283064e-10f;   /* (the audio's state, read only) */
     int32_t i, x;
     for (i = 0; i < 200; i++) {
         float p = (float)i / 100.0f;
         p -= (float)(int32_t)p;
-        ys[i] = (int16_t)(DY + 56 - (int32_t)(lfo_at(shape, shape == 3 ? (float)i / 200.0f : p) * 30.0f));
+        ys[i] = (int16_t)(DY + 54 - (int32_t)(lfo_at(shape, shape == 3 ? (float)i / 200.0f : p) * 24.0f));
     }
     ui_wave(ys, 200, DX + 12, 12, -1);
     x = (int32_t)(ph * 100.0f);
     ui_dot(DX + 12 + x, ys[clamp(x, 0, 199)], C_CYAN, C_TXT);
+}
+static void disp_lfo(void)
+{
+    lfo_draw(SPLFM_LFO_SHAPE, syn.lfo_phase);
+    sync_note(SPLFM_LFO_SYNC);
+}
+/* LFO 2: its shape and where it is (FREE: the shared one; RETRIG: the latest note's), its tempo, and its route */
+static void disp_lfo2(void)
+{
+    float amt = pg.p[SPLFM_LFO2_AMT];
+    char t[32], v[12];
+    lfo_draw(SPLFM_LFO2_SHAPE, iround(pg.p[SPLFM_LFO2_MODE]) ? syn.l2_phase : syn.v[syn.last % SPLFM_MAX_VOICES].l2_phase);
+    sync_note(SPLFM_LFO2_SYNC);
+    t[0] = 0;
+    if (amt == 0.0f) {
+        text_cat(t, "OFF: TURN ALGO");
+    } else {
+        text_cat(t, "> ");
+        p_text(SPLFM_LFO2_DEST, pg.p[SPLFM_LFO2_DEST], v);
+        text_cat(t, v);
+        text_cat(t, " ");
+        p_text(SPLFM_LFO2_AMT, amt, v);
+        text_cat(t, v);
+    }
+    cv_text(DX + VW - 8 - text_w(&FONT_XS, t), DY + 84, &FONT_XS, t, amt == 0.0f ? C_LBL2 : C_CYAN);
 }
 
 static void disp_fx(void)
@@ -846,6 +900,7 @@ static void draw_display(uint32_t now)
     case PG_FILTER: disp_filter(); break;
     case PG_MENV: disp_menv(); break;
     case PG_MATRIX: disp_matrix(); break;
+    case PG_LFO2: disp_lfo2(); break;
     }
     cv_rect(DX + 1, DY + 1, VW - 2, 15, C_BOX);   /* the title bar, over the picture */
     if (pg.page == PG_OSC) {             /* WAVETABLE and the table's name */
@@ -1241,7 +1296,7 @@ static void draw_intro(uint32_t ms)      /* the whole screen, in two strips */
 
 static int ui_live(void)                 /* a display that moves by itself: redrawn about 30 times a second */
 {
-    return pg.page == PG_PLAY || pg.page == PG_LFO || pg.page == PG_VOICE;
+    return pg.page == PG_PLAY || pg.page == PG_LFO || pg.page == PG_LFO2 || pg.page == PG_VOICE;
 }
 
 static void ui_init(void)              /* (every start: the host simulator's reboot keeps the statics) */
@@ -1282,7 +1337,9 @@ static int ui_button(uint32_t k)        /* 1: it was a page's or the Play view's
                 pg.page = pg.last_page = PG_MENV;
             else if (i == PG_ENV && pg.page == PG_MENV)
                 pg.page = PG_PLAY;
-            else if (i == PG_LFO && pg.page == PG_LFO)   /* LFO again: the MATRIX */
+            else if (i == PG_LFO && pg.page == PG_LFO)   /* LFO again: LFO 2, then the MATRIX */
+                pg.page = pg.last_page = PG_LFO2;
+            else if (i == PG_LFO && pg.page == PG_LFO2)
                 pg.page = pg.last_page = PG_MATRIX;
             else if (i == PG_LFO && pg.page == PG_MATRIX)
                 pg.page = PG_PLAY;
