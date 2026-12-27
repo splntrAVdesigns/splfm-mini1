@@ -12,6 +12,8 @@
 #define R_EXP2(x) pow(2.0, (x))
 #define R_FLOOR(x) floor(x)
 #define R_TANH(x) tanh(x)
+#define R_LOG2F(x) log2(x)
+#define R_SQRT(x) sqrt(x)
 #define R_PI 3.14159265358979323846
 #else                                    /* the device build: float, fm1-base's fastmath (no libm) */
 #include "fastmath.h"
@@ -21,6 +23,8 @@
 #define R_EXP2(x) fm_exp2f(x)
 #define R_FLOOR(x) fm_floorf(x)
 #define R_TANH(x) fm_tanhf(x)
+#define R_LOG2F(x) fm_log2f(x)
+#define R_SQRT(x) fm_sqrtf(x)
 #define R_PI 3.14159265358979f
 #endif
 typedef splfm_real real;
@@ -143,6 +147,8 @@ const splfm_param_t SPLFM_PARAMS[SPLFM_NPARAM] = {
     {"mix", 0, 1, 0.25f, 0},          {"delayTime", 0, 3, 2, 1},     {"feedback", 0, 3, 1, 1},
     {"voices", 0, 2, 0, 1},           {"unison", 1, 7, 1, 1},        {"detune", 0, 1, 0.3f, 0},
     {"spread", 0, 1, 0.6f, 0},
+    {"subLevel", 0, 1, 0, 0},         {"subOct", -2, -1, -1, 1},     {"subShape", 0, 1, 0, 1},
+    {"noiseLevel", 0, 1, 0, 0},       {"noiseColor", 0, 1, 0.3f, 0}, {"noiseTrack", 0, 1, 0, 0},
 };
 
 /* the fx targets from the fx parameters (engine.ts set()) */
@@ -232,6 +238,7 @@ void splfm_init(splfm_t *s, float sr, const splfm_wt_t *wt, int16_t *dl, int16_t
         s->v[i].note = 60;
         s->v[i].vel = 1;
         s->v[i].freq = 261.6f;
+        s->v[i].nrng = 0x1234567u + i * 0x9E3779B9u;
     }
     s->rng = 0x2545F491u;
     s->urng = 0x9E3779B9u;
@@ -287,6 +294,7 @@ static void trigger(splfm_t *s, splfm_voice_t *v, int32_t n, float vel, int retr
                 v->phase[u] = urand(s);
 #endif
             v->mod_phase = 0;
+            v->sub_phase = 0;
         }
     }
 }
@@ -439,6 +447,8 @@ typedef struct {
     int32_t fi, nu;
     real mul[SPLFM_MAX_UNISON], ug, pan[SPLFM_MAX_UNISON];   /* the copies' pitch ratios, level, place */
     int side;
+    real sub, sub_mul, noise, n_color, n_track, mode_g;   /* the sub's level and pitch ratio; the noise's level, colour, tracking */
+    int32_t sub_sq;
 } span_t;
 
 /* the unison copies: places t in [-1, 1], the centre first (copy 0 is the website's voice), then outwards */
@@ -472,6 +482,83 @@ static void unison(splfm_t *s, span_t *c)
     c->side = nu > 1 && spread > 0;
 }
 
+/* PolyBLEP: a square's steps smoothed over one sample each side (t the phase, dt the step, both in cycles) */
+static real blep(real t, real dt)
+{
+    if (t < dt) {
+        t /= dt;
+        return t + t - t * t - 1;
+    }
+    if (t > 1 - dt) {
+        t = (t - 1) / dt;
+        return t * t + t + t + 1;
+    }
+    return 0;
+}
+
+/* a voice's sub oscillator and noise: their settings for a span, then a sample at a time in voice_one's loop */
+typedef struct {
+    pinc_t sinc;
+    real dt, sub_g, n_g, a, comp;
+    int on;
+} subn_t;
+
+static void subn_begin(const splfm_t *s, const splfm_voice_t *v, const span_t *c, real f, subn_t *q)
+{
+    const real sr = s->sr;
+    q->on = c->sub > 0 || c->noise > 0;
+    if (!q->on)
+        return;
+    q->sinc = PINC(f * c->sub_mul / sr);
+    q->dt = f * c->sub_mul / sr;
+    q->sub_g = c->sub * c->mode_g * v->vel * K(0.55) * K(0.8);   /* (their own levels: not the carrier's LEVEL) */
+    /* the noise's knob squared (its low half subtle: 25 % is -24 dB), and full at -6 dB from the first try's: noise
+     * through the drive is louder than its level (the drive lifts what is quiet) */
+    q->n_g = c->noise * c->noise * c->mode_g * v->vel * K(0.55) * K(0.25);
+    q->a = 0;
+    q->comp = 1;
+    if (c->noise > 0) {                  /* the noise's low-pass: 18 kHz (white) down to 200 Hz, and towards the note */
+        real fc = 18000 * R_EXP2(-c->n_color * K(6.49));   /* (2^-6.49: 18000 -> 200) */
+        fc *= R_EXP2(c->n_track * R_LOG2F(f / K(261.6)));
+        fc = fc < 40 ? 40 : fc > sr * K(0.45) ? sr * K(0.45) : fc;
+        q->a = 1 - R_EXP(-2 * R_PI * fc / sr);
+        q->comp = q->a > K(0.999) ? 1 : R_SQRT((2 - q->a) / q->a);   /* its level kept (a one-pole's noise power: a / (2 - a)) */
+        if (q->comp > 6)
+            q->comp = 6;
+    }
+}
+
+static real subn_sample(const splfm_t *s, splfm_voice_t *v, const span_t *c, const subn_t *q)
+{
+    real x = 0;
+    if (c->sub > 0) {
+        real ph = PH(v->sub_phase), y;
+        if (c->sub_sq) {
+            y = (ph < K(0.5) ? 1 : -1) + blep(ph, q->dt) - blep(ph + K(0.5) - R_FLOOR(ph + K(0.5)), q->dt);
+        } else {                         /* frame 0 of the fullest mip: a sine */
+            real pos = ph * SIZE, fr;
+            int32_t j = (int32_t)pos;
+            if (j >= (int32_t)SIZE)
+                j = (int32_t)SIZE - 1;
+            fr = pos - j;
+            y = (s->wt[j] + (s->wt[j + 1] - s->wt[j]) * fr) * WT_SCALE;
+        }
+        x += y * q->sub_g;
+        ph_step(&v->sub_phase, q->sinc);
+    }
+    if (c->noise > 0) {
+        uint32_t r = v->nrng;
+        r ^= r << 13;
+        r ^= r >> 17;
+        r ^= r << 5;
+        v->nrng = r;
+        v->noise_lp += ((real)(int32_t)r * K(4.656612873e-10) - v->noise_lp) * q->a;   /* white in [-1, 1) */
+        FLUSH(v->noise_lp);
+        x += v->noise_lp * q->comp * q->n_g;
+    }
+    return x;
+}
+
 /* one voice into mid (and side), += (or = for the first) */
 static void voice_one(splfm_t *s, splfm_voice_t *v, const span_t *c, float *mid, float *side, uint32_t n, int first)
 {
@@ -482,6 +569,7 @@ static void voice_one(splfm_t *s, splfm_voice_t *v, const span_t *c, float *mid,
     real semis, target, f, gain;
     pinc_t inc[SPLFM_MAX_UNISON], mod_inc;
     const splfm_wt_t *tA, *tB;
+    subn_t sn;
     semis = (real)(v->note - 69) + (real)p[SPLFM_SEMI] + (real)p[SPLFM_OCTAVE] * 12 + s->s_fine / 100 + (real)s->bend +
             c->lfo_pitch;
     target = 440 * R_EXP2(semis / 12);
@@ -494,6 +582,7 @@ static void voice_one(splfm_t *s, splfm_voice_t *v, const span_t *c, float *mid,
     tA = s->wt + ((uint32_t)mip * FRAMES + (uint32_t)c->fi) * STRIDE;
     tB = tA + STRIDE;
     gain = c->gain * v->vel * K(0.55) * WT_SCALE * c->ug;   /* (the int16 tables' scale folded in) */
+    subn_begin(s, v, c, f, &sn);         /* the sub and the noise (none when off: MONO as the website) */
 
     for (i = 0; i < n; i++) {
         real mod, idx, pm, acc = 0, sd = 0;
@@ -546,11 +635,15 @@ static void voice_one(splfm_t *s, splfm_voice_t *v, const span_t *c, float *mid,
             sd += x * c->pan[u];
             ph_step(&v->phase[u], inc[u]);
         }
+        if (sn.on)
+            acc += subn_sample(s, v, c, &sn) * v->env;
         mid[i] = first ? (float)acc : mid[i] + (float)acc;
         if (c->side)
             side[i] += (float)sd;
         ph_step(&v->mod_phase, mod_inc);
     }
+    if (bad(v->noise_lp))
+        v->noise_lp = 0;
     if (bad(v->mod_prev) || bad(v->freq)) {   /* the safety net: a non-finite value never latches it silent */
         v->mod_prev = 0;
         v->freq = 440 * R_EXP2((real)(v->note - 69) / 12);
@@ -644,8 +737,15 @@ void splfm_voice_render(splfm_t *s, float *out, uint32_t n)   /* render(): one s
     c.openv = s->s_openv;
     /* the level: a chord's notes share the headroom (POLY -9 dB, ECO -12 dB a note; MONO as the website), so a full
      * chord at full velocity peaks about where one MONO note does (the FM-1's speaker distorts near full scale) */
-    c.gain = s->s_level * (mode_of(s) == 2 ? K(0.25) : mode_of(s) == 1 ? K(0.35) : 1);
+    c.mode_g = mode_of(s) == 2 ? K(0.25) : mode_of(s) == 1 ? K(0.35) : 1;
+    c.gain = s->s_level * c.mode_g;
     unison(s, &c);
+    c.sub = p[SPLFM_SUB_LEVEL];
+    c.sub_mul = iround(p[SPLFM_SUB_OCT]) <= -2 ? K(0.25) : K(0.5);
+    c.sub_sq = iround(p[SPLFM_SUB_SHAPE]) == 1;
+    c.noise = p[SPLFM_NOISE_LEVEL];
+    c.n_color = p[SPLFM_NOISE_COLOR];
+    c.n_track = p[SPLFM_NOISE_TRACK];
     if (c.side)
         for (i = 0; i < n; i++)
             side[i] = 0;

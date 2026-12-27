@@ -67,6 +67,12 @@ enum {
     SPLFM_UNISON,                        /* 1..7 detuned copies of each note's carrier */
     SPLFM_DETUNE,                        /* 0..1: the copies' spread in pitch, up to +-50 cents */
     SPLFM_SPREAD,                        /* 0..1: their spread across the stereo field */
+    SPLFM_SUB_LEVEL,                     /* 0..1: a sub oscillator under the note (one a note, in the middle) */
+    SPLFM_SUB_OCT,                       /* -2..-1 octaves */
+    SPLFM_SUB_SHAPE,                     /* 0 sine, 1 square */
+    SPLFM_NOISE_LEVEL,                   /* 0..1: noise, through the note's envelope */
+    SPLFM_NOISE_COLOR,                   /* 0..1: white to dark (a low-pass on it, 18 kHz down to 200 Hz) */
+    SPLFM_NOISE_TRACK,                   /* 0..1: how far that low-pass follows the note's pitch */
     SPLFM_NPARAM
 };
 
@@ -102,7 +108,9 @@ typedef struct {
     int32_t gate;                        /* its key is down (POLY, ECO) */
     uint32_t age;                        /* when it was started (the oldest is stolen first) */
     splfm_real freq, mod_prev, env, mod_env;
-    splfm_phase_t phase[SPLFM_MAX_UNISON], mod_phase;
+    splfm_phase_t phase[SPLFM_MAX_UNISON], mod_phase, sub_phase;
+    splfm_real noise_lp;                 /* the noise's low-pass */
+    uint32_t nrng;                       /* its random numbers */
 } splfm_voice_t;
 
 typedef struct {

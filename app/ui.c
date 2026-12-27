@@ -9,7 +9,7 @@
 static int32_t iround(float v) { return (int32_t)(v < 0.0f ? v - 0.5f : v + 0.5f); }
 
 /* ------------------------------------------------------------------ pages --- */
-enum { PG_PLAY, PG_OSC, PG_FM, PG_ENV, PG_LFO, PG_FX, PG_VOICE, PG_N };
+enum { PG_PLAY, PG_OSC, PG_FM, PG_ENV, PG_LFO, PG_FX, PG_VOICE, PG_SUB, PG_N };
 typedef struct {
     const char *tab, *title;
     int8_t knob[4];                      /* K1-K4: SPLFM_* ids, -1 free */
@@ -23,16 +23,18 @@ static const page_t PAGES[PG_N] = {
     {"LFO", "LFO 1", {SPLFM_LFO_RATE, SPLFM_LFO_AMOUNT, -1, -1}, {SPLFM_LFO_DEST, SPLFM_LFO_SHAPE}},
     {"FX", "FILTER  DRIVE  DELAY", {SPLFM_CUTOFF, SPLFM_RES, SPLFM_DRIVE, SPLFM_MIX}, {SPLFM_DELAY_TIME, SPLFM_FEEDBACK}},
     {"VOICE", "VOICES  UNISON", {SPLFM_UNISON, SPLFM_DETUNE, SPLFM_SPREAD, -1}, {SPLFM_VOICES, -1}},
+    {"SUB", "SUB OSC  NOISE", {SPLFM_SUB_LEVEL, SPLFM_NOISE_LEVEL, SPLFM_NOISE_COLOR, SPLFM_NOISE_TRACK}, {SPLFM_SUB_OCT, SPLFM_SUB_SHAPE}},
 };
-/* the button that opens each page (pressed again, or HOME: the Play view). VOICE is OSC's second page: EDIT on OSC
- * opens it, EDIT on it goes back to the Play view */
-static const uint8_t PAGE_BTN[PG_N] = {B_HOME, B_EDIT, B_SEL, B_ENV, B_LFO, B_FX, 0xFFu};
+/* the button that opens each page (pressed again, or HOME: the Play view). VOICE and SUB are OSC's second and
+ * third pages: EDIT goes OSC -> VOICE -> SUB -> the Play view */
+static const uint8_t PAGE_BTN[PG_N] = {B_HOME, B_EDIT, B_SEL, B_ENV, B_LFO, B_FX, 0xFFu, 0xFFu};
 
 /* the parameters as the Lab names and shows them (params.ts) */
 static const char *const P_LABEL[SPLFM_NPARAM] = {
     "WT POS", "SEMI", "FINE", "LEVEL", "OCT", "RETRIG", "RATIO", "AMOUNT", "FEEDBK", "OP ENV",
     "ATTACK", "DECAY", "SUSTAIN", "RELEASE", "RATE", "AMOUNT", "DEST", "SHAPE",
-    "CUTOFF", "RES", "DRIVE", "DLY MIX", "TIME", "FEEDBK", "MODE", "UNISON", "DETUNE", "SPREAD"};
+    "CUTOFF", "RES", "DRIVE", "DLY MIX", "TIME", "FEEDBK", "MODE", "UNISON", "DETUNE", "SPREAD",
+    "SUB", "OCT", "WAVE", "NOISE", "COLOR", "KEY TRK"};
 static uint32_t p_exp(uint32_t id)       /* knob travel is logarithmic (times, frequencies) */
 {
     return id == SPLFM_ATTACK || id == SPLFM_DECAY || id == SPLFM_RELEASE || id == SPLFM_LFO_RATE || id == SPLFM_CUTOFF;
@@ -102,7 +104,8 @@ static struct {
     float bars[28];
     float scope_gain;
     uint32_t live_at;                    /* the last redraw of a moving display */
-} pg = {PG_PLAY, PG_OSC, 0, 0, {0}, -1, 0, {{0}}, {0}, 8.0f, 0};
+    uint32_t intro, intro_t0;            /* the intro plays (1), since when */
+} pg = {PG_PLAY, PG_OSC, 0, 0, {0}, -1, 0, {{0}}, {0}, 8.0f, 0, 0, 0};
 
 static void patch_from_preset(void)
 {
@@ -170,6 +173,8 @@ static void p_text(uint32_t id, float v, char *b)   /* params.ts fmt(), in the F
     case SPLFM_DELAY_TIME: text_cat(b, TIME[clamp(r, 0, 3)]); return;
     case SPLFM_FEEDBACK: text_cat(b, FB[clamp(r, 0, 3)]); return;
     case SPLFM_VOICES: text_cat(b, r == 2 ? "ECO 8" : r == 1 ? "POLY 4" : "MONO"); return;
+    case SPLFM_SUB_OCT: text_cat(b, r <= -2 ? "-2 OCT" : "-1 OCT"); return;
+    case SPLFM_SUB_SHAPE: text_cat(b, r ? "SQR" : "SINE"); return;
     case SPLFM_UNISON:
         int_text(r, t);
         text_cat(b, t);
@@ -398,9 +403,9 @@ static void draw_header(uint32_t now)
     } else {
         uint32_t i;
         int32_t x = 6;
-        for (i = PG_OSC; i < PG_VOICE; i++) {   /* (VOICE takes OSC's tab: both are EDIT's) */
-            int on = i == pg.page || (i == PG_OSC && pg.page == PG_VOICE);
-            const char *tab = i == PG_OSC && pg.page == PG_VOICE ? PAGES[PG_VOICE].tab : PAGES[i].tab;
+        for (i = PG_OSC; i < PG_VOICE; i++) {   /* (VOICE and SUB take OSC's tab: all three are EDIT's) */
+            int edit = pg.page == PG_VOICE || pg.page == PG_SUB, on = i == pg.page || (i == PG_OSC && edit);
+            const char *tab = i == PG_OSC && edit ? PAGES[pg.page].tab : PAGES[i].tab;
             int32_t w = text_w(&FONT_XS, tab) + 8;
             if (on)
                 cv_rect(x, 3, w, 14, C_CYAN);
@@ -596,6 +601,40 @@ static void disp_voice(void)
     }
 }
 
+/* SUB: the sub's wave under the note's (an octave or two down), and the noise as a band, bright to dark */
+static void disp_sub(void)
+{
+    static int16_t ys[200];
+    int32_t oct = iround(pg.p[SPLFM_SUB_OCT]) <= -2 ? 4 : 2, sq = iround(pg.p[SPLFM_SUB_SHAPE]) == 1, i;
+    float lvl = pg.p[SPLFM_SUB_LEVEL], nl = pg.p[SPLFM_NOISE_LEVEL], col = pg.p[SPLFM_NOISE_COLOR];
+    uint32_t seed = 0x1234567u;
+    float lp = 0.0f, a = fm_exp2f(-col * 6.49f);   /* (the picture's low-pass: as the noise's, on 200 points) */
+    float comp = fm_clampf(fm_sqrtf((2.0f - a) / a), 1.0f, 6.0f);   /* (its level kept, as the engine's) */
+    for (i = 0; i < 200; i++) {          /* the note, dashed, for scale: 4 cycles */
+        float ph = (float)i / 50.0f;
+        if (i % 4 < 2)
+            cv_pset(DX + 12 + i, DY + 40 - (int32_t)(fm_sinf(6.2831853f * ph) * 10.0f), C_BACK);
+    }
+    for (i = 0; i < 200; i++) {          /* the sub */
+        float ph = (float)i / (50.0f * (float)oct);
+        float y = sq ? (ph - (float)(int32_t)ph < 0.5f ? 1.0f : -1.0f) : fm_sinf(6.2831853f * ph);
+        ys[i] = (int16_t)(DY + 40 - (int32_t)(y * (4.0f + lvl * 14.0f)));
+    }
+    ui_wave(ys, 200, DX + 12, 12, -1);
+    for (i = 0; i < 200; i++) {          /* the noise, along the bottom */
+        float w;
+        seed ^= seed << 13;
+        seed ^= seed >> 17;
+        seed ^= seed << 5;
+        w = (float)(int32_t)seed * 4.656612873e-10f;
+        lp += (w - lp) * a;
+        ys[i] = (int16_t)(DY + 80 - (int32_t)fm_clampf(lp * comp * (3.0f + nl * 15.0f), -15.0f, 15.0f));
+    }
+    ui_wave(ys, 200, DX + 12, 112, -1);
+    cv_text(DX + 6, DY + 17, &FONT_XS, "SUB", C_LBL);
+    cv_text(DX + 6, DY + 62, &FONT_XS, "NOISE", C_LBL);
+}
+
 static int on_page(uint32_t pgi, int32_t id)   /* the parameter is one of the page's knobs or switches */
 {
     uint32_t j;
@@ -620,6 +659,7 @@ static void draw_display(uint32_t now)
     case PG_LFO: disp_lfo(); break;
     case PG_FX: disp_fx(); break;
     case PG_VOICE: disp_voice(); break;
+    case PG_SUB: disp_sub(); break;
     }
     cv_rect(DX + 1, DY + 1, VW - 2, 15, C_BOX);   /* the title bar, over the picture */
     cv_text(DX + 5, DY + 1, &FONT_XS, p->title, C_CYAN);
@@ -887,6 +927,107 @@ static void ui_draw(int live)
     draw_display(now);
 }
 
+
+/* ------------------------------------------------------------------ intro --- */
+/* the first 3.6 s after the boot screen: a scope trace draws across, breathes, then flattens into the rule under
+ * the SPLFM-MINI1 wordmark, over a loading bar. Black to graphite, SPLNTR cyan and white (the
+ * brand's). The sound is up from the start: the keys play over it, and a button or a knob ends it */
+#define INTRO_MS 3600u
+#define C_INK RGB(34, 211, 238)          /* SPLNTR cyan */
+static uint16_t intro_bg(int32_t y)      /* black at the top to graphite at the bottom */
+{
+    uint32_t t = (uint32_t)clamp(y, 0, 239);
+    return mix565(5u + t * 21u / 239u, 6u + t * 23u / 239u, 8u + t * 26u / 239u);
+}
+static uint16_t ink_mix(uint16_t c, uint32_t a, int32_t y)   /* c over the background at y, a of 256 */
+{
+    uint16_t b = intro_bg(y);
+    uint32_t r = ((c >> 11) & 31u) * a + ((b >> 11) & 31u) * (256u - a);
+    uint32_t g = ((c >> 5) & 63u) * a + ((b >> 5) & 63u) * (256u - a);
+    uint32_t bl = (c & 31u) * a + (b & 31u) * (256u - a);
+    return (uint16_t)((r >> 8) << 11 | (g >> 8) << 5 | (bl >> 8));
+}
+static float smooth01(float x) { x = fm_clampf(x, 0.0f, 1.0f); return x * x * (3.0f - 2.0f * x); }
+
+/* the trace at x (0..1), time t: two calm cycles with a little FM breathing in them; its height falls to nothing as
+ * it settles into the title's rule */
+static float intro_wave(float x, float t, float amp)
+{
+    float idx = 0.45f + 0.35f * fm_sinf(t * 2.2f);
+    return fm_sinf(6.2831853f * (2.0f * x - t * 0.35f) + idx * fm_sinf(6.2831853f * (4.0f * x + t * 0.2f))) * amp *
+           fm_sinf(3.14159265f * x);     /* (pinned at both ends) */
+}
+
+static void intro_scene(int32_t y0, int32_t h, uint32_t ms)
+{
+    static const uint8_t GLOW[5] = {28, 80, 255, 80, 28};   /* a soft line: its rows above and below, faded */
+    float t = (float)ms / 1000.0f;
+    int32_t y, i, cy = 116;              /* (the rule's row: where the trace comes to rest) */
+    float draw = smooth01(t / 0.9f);     /* the trace's head, across in 0.9 s */
+    float settle = smooth01((t - 1.5f) / 0.8f);    /* 1.5 .. 2.3 s: flat, and in to the rule's width */
+    float word = smooth01((t - 1.9f) / 0.6f);      /* the wordmark, from 1.9 s */
+    cv_begin(240, (uint32_t)h, C_BG);
+    for (y = 0; y < h; y++)
+        cv_rect(0, y, 240, 1, intro_bg(y0 + y));
+    for (i = 1; i < 6; i++) {            /* a faint scope grid */
+        cv_rect(i * 40, 40 - y0, 1, 128, ink_mix(C_INK, 14u, 104));
+        if (i < 4)
+            cv_rect(0, 40 + i * 32 - y0, 240, 1, ink_mix(C_INK, 14u, 104));
+    }
+    {                                    /* the trace: drawn in, breathing, then settled into the rule */
+        float amp = 20.0f * (1.0f - settle), half = 100.0f - 25.0f * settle;   /* (200 px wide down to the rule's 150) */
+        int32_t n = (int32_t)(draw * 240.0f), j, k, px = 0, py = 0;
+        for (j = 0; j <= n && j < 240; j++) {
+            float x = (float)j / 239.0f;
+            int32_t sx = 120 + (int32_t)((x * 2.0f - 1.0f) * half), sy = cy + (int32_t)(intro_wave(x, t, amp) + 0.5f) - y0;
+            if (j)
+                for (k = 0; k < 5; k++) {
+                    uint16_t c = k == 2 ? (settle < 1.0f ? white_mix(C_INK) : C_INK) : ink_mix(C_INK, GLOW[k], cy);
+                    cv_line(px, py + k - 2, sx, sy + k - 2, c);
+                }
+            px = sx, py = sy;
+        }
+        if (n > 0 && n < 240) {          /* the drawing head: a bright point in a halo */
+            cv_rect(px - 3, py - 3, 7, 7, ink_mix(C_INK, 60u, cy));
+            cv_rect(px - 2, py - 2, 5, 5, ink_mix(C_INK, 140u, cy));
+            cv_rect(px - 1, py - 1, 3, 3, C_TXT);
+        }
+    }
+    if (word > 0.0f) {                   /* SPLFM-MINI1, white, rising in over the rule */
+        uint32_t a = (uint32_t)(word * 255.0f);
+        const char *title = "SPLFM-MINI1";
+        int32_t w = text_w(&FONT_L, title);
+        cv_text((240 - w) / 2, 78 - y0 + (int32_t)((1.0f - word) * 8.0f), &FONT_L, title, ink_mix(C_TXT, a, 92));
+        if (t > 2.3f) {
+            uint32_t b = (uint32_t)(smooth01((t - 2.3f) / 0.5f) * 255.0f);
+            const char *tag = "FM WAVETABLE SYNTH BY SPLNTR";
+            cv_text((240 - text_w(&FONT_XS, tag)) / 2, 124 - y0, &FONT_XS, tag, ink_mix(C_INK, b, 130));
+        }
+    }
+    if (t > 2.3f) {                      /* a spectrum pulsing under it */
+        for (i = 0; i < 20; i++) {
+            float lv = 0.5f + 0.5f * fm_sinf(t * 7.0f + (float)i * 0.9f) * fm_sinf(t * 3.1f + (float)i * 0.37f);
+            int32_t bh = 2 + (int32_t)(lv * smooth01((t - 2.3f) / 0.5f) * 22.0f * (1.0f - (float)i / 26.0f));
+            cv_rect(40 + i * 8, 172 - bh - y0, 6, bh, ink_mix(C_INK, 90u + (uint32_t)(i * 6), 160));
+        }
+    }
+    {                                    /* the loading bar, the whole intro long */
+        float f = fm_clampf((float)ms / (float)(INTRO_MS - 200u), 0.0f, 1.0f);
+        const char *lb = f < 1.0f ? "LOADING" : "READY";
+        cv_rect(40, 200 - y0, 160, 2, ink_mix(C_INK, 40u, 200));
+        cv_rect(40, 200 - y0, (int32_t)(f * 160.0f), 2, C_INK);
+        cv_text((240 - text_w(&FONT_XS, lb)) / 2, 206 - y0, &FONT_XS, lb, C_LBL);
+    }
+}
+
+static void draw_intro(uint32_t ms)      /* the whole screen, in two strips */
+{
+    intro_scene(0, 144, ms);
+    cv_blit(0, 0);
+    intro_scene(144, 96, ms);
+    cv_blit(0, 144);
+}
+
 static int ui_live(void)                 /* a display that moves by itself: redrawn about 30 times a second */
 {
     return pg.page == PG_PLAY || pg.page == PG_LFO || pg.page == PG_VOICE;
@@ -900,6 +1041,8 @@ static void ui_init(void)              /* (every start: the host simulator's reb
     pg.view = 0;
     pg.detail = 0;
     pg.flash_id = -1;
+    pg.intro = 1;
+    pg.intro_t0 = plat_ms();
     for (i = 0; i < 512u; i++)
         hann[i] = 0.5f - 0.5f * fm_cosf(6.2831853f * (float)i / 511.0f);
     palette_build(set.palette);
@@ -914,9 +1057,11 @@ static int ui_button(uint32_t k)        /* 1: it was a page's or the Play view's
     uint32_t i;
     for (i = 0; i < PG_N; i++)
         if (PAGE_BTN[i] == k) {
-            if (i == PG_OSC && pg.page == PG_OSC)   /* EDIT again: OSC's second page */
+            if (i == PG_OSC && pg.page == PG_OSC)   /* EDIT again: OSC's second page, then its third */
                 pg.page = pg.last_page = PG_VOICE;
             else if (i == PG_OSC && pg.page == PG_VOICE)
+                pg.page = pg.last_page = PG_SUB;
+            else if (i == PG_OSC && pg.page == PG_SUB)
                 pg.page = PG_PLAY;
             else if (i == PG_PLAY)
                 pg.page = pg.page == PG_PLAY ? pg.last_page : PG_PLAY;

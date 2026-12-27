@@ -1,0 +1,32 @@
+# The intro (app/ui.c draw_intro): 3.6 s after the boot screen, then the Play view; the keys play over it, and a
+# button ends it. Run by tests/run_tests.sh:
+#   app/build/host/splfm_host app/tests/intro.txt app/build/scenarios
+wait 100
+expect intro 1
+shot intro-0.png
+wait 600
+shot intro-1.png
+midi 90 3C 64
+wait 30
+expect note 60
+midi 80 3C 00
+wait 700
+shot intro-2.png
+wait 700
+shot intro-3.png
+wait 500
+shot intro-4.png
+wait 700
+shot intro-5.png
+expect intro 1
+wait 600
+expect intro 0
+expect page 0
+shot intro-done.png
+reboot
+wait 300
+expect intro 1
+tap EDIT
+wait 30
+expect intro 0
+expect page 1
