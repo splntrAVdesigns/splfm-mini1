@@ -1,11 +1,12 @@
 # SPLFM (pre-alpha)
 
-SPLFM is the wavetable + FM synth from the SPLNTR Lab, as firmware for the M-VAVE FM-1. **This pre-alpha build is
-the platform bring-up**, started from fm1-base's template: every control shows on the screen as you use it, the keys
-play a simple voice, and settings save. The rest of this manual describes that bring-up build; it is rewritten for
-the SPLFM engine in Phase F3.
+SPLFM is the wavetable + FM synth from the SPLNTR Lab, as firmware for the M-VAVE FM-1. **This pre-alpha build plays
+the SPLFM engine**, the same one as SPLFM Mini on the Lab page, with its ten factory presets. The FM-1's own controls
+for the engine (the knobs, the pages) come in the next builds. Until then the screen keeps the bring-up view from
+fm1-base's template: every control shows on it as you use it. This manual is rewritten for the full controls in
+Phase F3.
 
-![The SPLFM screen at rest: the name at the top, the 14 buttons in four rows, the seven knobs with their counts, the keys, then OCT +0, PRESET SINE, VOL 50%](img/screen-ready.png "SPLFM at rest")
+![The SPLFM screen at rest: the name at the top, the 14 buttons in four rows, the seven knobs with their counts, the keys, then OCT +0, 01 INIT, VOL 50%](img/screen-ready.png "SPLFM at rest")
 
 ---
 
@@ -46,7 +47,7 @@ can recover an FM-1 that doesn't start, too. For details, see felucca-bsp's `too
 | Buttons | All 14, by their names. A button lights while you hold it. |
 | Knobs | The seven encoders, each with a count of its turns. A knob lights for a moment as you turn it. |
 | Keys | The 27 keys, black above white. A held key fills up to its velocity, and white over that shows its pressure. |
-| Bottom line | The octave, the wave (on PRESET) and the volume (MASTER). |
+| Bottom line | The keys' octave, the preset (its number and name), the volume (MASTER) and CPU, the share of its time the sound takes. |
 
 ---
 
@@ -54,11 +55,11 @@ can recover an FM-1 that doesn't start, too. For details, see felucca-bsp's `too
 
 | Control | What it does |
 | --- | --- |
-| Keys | Play the voice, louder the harder they land. Each key also sends its note with its velocity over USB and Bluetooth, on channel 1. Press a held key harder to send aftertouch. The last key you pressed is the one that sounds. |
-| OCT− · OCT+ | Set the octave, from −2 to +2. |
-| PRESET | Picks the wave: sine or triangle. |
+| Keys | Play SPLFM, louder the harder they land. Each key also sends its note with its velocity over USB and Bluetooth, on channel 1. Press a held key harder to send aftertouch. SPLFM plays one note at a time: the last key you pressed sounds, and letting it go returns to the one still held. |
+| OCT− · OCT+ | Set the keys' octave, from −2 to +2. Each preset has its own octave too. |
+| PRESET | Picks one of the ten presets: Init, Sub Bass, Glass Pluck, Wobble, Air Pad, Acid Line, FM Bell, Hollow Lead, Reese Growl and Shimmer, as on the Lab page. |
 | MASTER | Sets the volume. |
-| SAVE | Saves the octave, the wave and whether Bluetooth is on or off. SAVE lights while there's something to save. |
+| SAVE | Saves the octave, the preset and whether Bluetooth is on or off. SAVE lights while there's something to save. |
 | REC | Press it to find and connect a Bluetooth MIDI device. Hold it for a second to switch Bluetooth off or on. For details, see MIDI and audio. |
 | Every other button and knob | Shows its name on the screen, and does nothing else. This is where you wire up your own firmware. |
 
@@ -66,17 +67,17 @@ can recover an FM-1 that doesn't start, too. For details, see felucca-bsp's `too
 
 ## 4. Saving
 
-Press SAVE to keep the octave, the wave and whether Bluetooth is on. They come back the next time the FM-1 starts. SAVE stays lit while
+Press SAVE to keep the octave, the preset and whether Bluetooth is on. They come back the next time the FM-1 starts. SAVE stays lit while
 there are changes to save.
 
-![After OCT+ and PRESET: OCT +1 and PRESET TRIANGLE, SAVE waiting](img/screen-settings.png "OCT+ and PRESET changed, not saved yet")
+![After OCT+ and PRESET: OCT +1 and 02 SUB BASS, SAVE waiting](img/screen-settings.png "OCT+ and PRESET changed, not saved yet")
 
 ---
 
 ## 5. MIDI and audio
 
-MIDI comes in over USB, Bluetooth and the TRS jack. A note on any channel plays the voice, and a note off releases
-it. The keys send notes with their velocity, and poly aftertouch, out over USB and Bluetooth.
+MIDI comes in over USB, Bluetooth and the TRS jack. A note on any channel plays SPLFM, and a note off releases it.
+Pitch bend bends it up to 2 semitones either way, and All Notes Off (CC 123) or All Sound Off (CC 120) releases it. The keys send notes with their velocity, and poly aftertouch, out over USB and Bluetooth.
 
 Over Bluetooth, SPLFM shows up as "FM-1". On a Mac, open Audio MIDI Setup, choose Window > Show MIDI Studio,
 click the Bluetooth button, then click Connect next to FM-1. On an iPad or iPhone, connect from a music app's
@@ -111,7 +112,7 @@ reader or with its built-in voice.
 
 ## 7. Troubleshooting
 
-If you hear no sound, turn MASTER up. The voice plays only while you hold a key.
+If you hear no sound, turn MASTER up. Some presets start slowly (Air Pad, Shimmer): hold the key.
 
 If the installer doesn't find the FM-1, use Chrome or Edge, and allow MIDI when the browser asks. Close any other
 programs that use the FM-1's MIDI port.

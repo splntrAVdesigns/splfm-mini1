@@ -1,8 +1,8 @@
 /* SPDX-License-Identifier: MPL-2.0
  * Copyright (C) 2026 Charles Vestal
  * Copyright (C) 2026 SPLNTR (splntrAVdesigns) */
-/* SPLFM for the FM-1: started from fm1-base's template (Phase F1, "SPLFM hello"). The SPLFM engine replaces the
- * template voice in Phase F2; the platform contract below stays the same.
+/* SPLFM for the FM-1: started from fm1-base's template (Phase F1, "SPLFM hello"); the SPLFM engine (core/,
+ * splfm-core) plays since Phase F2a. The platform contract below stays the same.
  * This header is the app's half of the contract with the platform (device/unity.c, host/plat_host.c). */
 #pragma once
 #include <stdint.h>
@@ -36,6 +36,6 @@ void app_frame(void);                    /* the UI: input and a redraw, about 60
 void app_input_only(void);               /* between frames: input only */
 void app_say(const char *a, const char *b);   /* a short message on the screen and to a screen reader */
 
-/* the host simulator's checks (host/plat_host.c "expect"): octave, wave, note (-1 none), dirty, turnsN */
+/* the host simulator's checks (host/plat_host.c "expect"): octave, preset, note (-1 none), dirty, turnsN */
 #define APP_HOST_EXPECT
 int app_expect(const char *what, int *got);

@@ -1,0 +1,198 @@
+# Phase F2a: the SPLFM engine (splfm-core). Every factory preset sounds through the FM-1's render, never clips
+# past full scale (the safety limiter), and goes quiet after its release; the keys' octave and MIDI pitch bend reach
+# the engine. Run by tests/run_tests.sh:
+#   app/build/host/splfm_host app/tests/engine.txt app/build/scenarios
+wait 600
+expect preset 0
+# 01 Init
+peakreset
+midi 90 3C 64
+wait 20
+expect note 60
+wav preset01.wav
+wait 500
+wavstop
+expect peak_db_min -40
+expect peak_db_max 0
+midi 80 3C 00
+wait 2500
+turn PRESET 1
+wait 30
+expect preset 1
+# 02 Sub Bass
+peakreset
+midi 90 3C 64
+wait 20
+expect note 60
+wav preset02.wav
+wait 500
+wavstop
+expect peak_db_min -40
+expect peak_db_max 0
+midi 80 3C 00
+wait 2500
+turn PRESET 1
+wait 30
+expect preset 2
+# 03 Glass Pluck
+peakreset
+midi 90 3C 64
+wait 20
+expect note 60
+wav preset03.wav
+wait 500
+wavstop
+expect peak_db_min -40
+expect peak_db_max 0
+midi 80 3C 00
+wait 2500
+turn PRESET 1
+wait 30
+expect preset 3
+# 04 Wobble
+peakreset
+midi 90 3C 64
+wait 20
+expect note 60
+wav preset04.wav
+wait 500
+wavstop
+expect peak_db_min -40
+expect peak_db_max 0
+midi 80 3C 00
+wait 2500
+turn PRESET 1
+wait 30
+expect preset 4
+# 05 Air Pad
+peakreset
+midi 90 3C 64
+wait 20
+expect note 60
+wav preset05.wav
+wait 500
+wavstop
+expect peak_db_min -40
+expect peak_db_max 0
+midi 80 3C 00
+wait 2500
+turn PRESET 1
+wait 30
+expect preset 5
+# 06 Acid Line
+peakreset
+midi 90 3C 64
+wait 20
+expect note 60
+wav preset06.wav
+wait 500
+wavstop
+expect peak_db_min -40
+expect peak_db_max 0
+midi 80 3C 00
+wait 2500
+turn PRESET 1
+wait 30
+expect preset 6
+# 07 FM Bell
+peakreset
+midi 90 3C 64
+wait 20
+expect note 60
+wav preset07.wav
+wait 500
+wavstop
+expect peak_db_min -40
+expect peak_db_max 0
+midi 80 3C 00
+wait 2500
+turn PRESET 1
+wait 30
+expect preset 7
+# 08 Hollow Lead
+peakreset
+midi 90 3C 64
+wait 20
+expect note 60
+wav preset08.wav
+wait 500
+wavstop
+expect peak_db_min -40
+expect peak_db_max 0
+midi 80 3C 00
+wait 2500
+turn PRESET 1
+wait 30
+expect preset 8
+# 09 Reese Growl
+peakreset
+midi 90 3C 64
+wait 20
+expect note 60
+wav preset09.wav
+wait 500
+wavstop
+expect peak_db_min -40
+expect peak_db_max 0
+midi 80 3C 00
+wait 2500
+turn PRESET 1
+wait 30
+expect preset 9
+# 10 Shimmer
+peakreset
+midi 90 3C 64
+wait 20
+expect note 60
+wav preset10.wav
+wait 500
+wavstop
+expect peak_db_min -40
+expect peak_db_max 0
+midi 80 3C 00
+wait 2500
+# after the last release (Shimmer's: 3 s, and its delay at 70 % feedback): silence
+wait 6000
+peakreset
+wav tail.wav
+wait 300
+wavstop
+expect peak_db_max -80
+expect note -1
+# round to the first again, and a chord's last note wins (a mono voice, last-note priority)
+turn PRESET 1
+wait 30
+expect preset 0
+midi 90 30 64
+midi 90 37 64
+wait 30
+expect note 55
+midi 80 37 00
+wait 30
+expect note 48
+midi 80 30 00
+wait 30
+expect note -1
+# the keys play it too, in their octave (key 7 is C4; OCT+ makes it C5)
+key 7 down
+wait 50
+expect note 60
+key 7 up
+wait 50
+tap OCT+
+wait 30
+key 7 down
+wait 50
+expect note 72
+shot engine.png
+key 7 up
+wait 50
+expect note -1
+# MIDI pitch bend and all notes off
+midi 90 3C 64
+midi E0 7F 7F
+wait 100
+midi B0 7B 00
+wait 30
+expect note -1
+midi E0 00 40

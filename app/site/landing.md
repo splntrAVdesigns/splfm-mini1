@@ -3,10 +3,9 @@
 SPLFM is the wavetable + FM synth from the [SPLNTR Lab](https://www.splntr-microtools.com/lab), as firmware for
 the M-VAVE FM-1. The same engine runs in your browser on the Lab page.
 
-**Pre-alpha.** This build is the platform bring-up: the keys play a simple voice with velocity and pressure,
-the knobs and buttons show on the screen, settings save, and MIDI works over USB, Bluetooth and TRS. The SPLFM
-engine (wavetables, 2-operator FM, filter, envelopes, LFO, drive and delay, presets, sequencer and arpeggiator)
-arrives in the next builds.
+**Pre-alpha.** This build plays the SPLFM engine (wavetables, 2-operator FM, filter, envelope, LFO, drive and
+delay) with the Lab page's ten presets, from the keys with velocity and over MIDI by USB, Bluetooth and TRS. The
+FM-1's own controls for it, the bigger engine, 128 presets, sequencer and arpeggiator arrive in the next builds.
 
 ![SPLFM while a key is held](manual/img/screen-playing.png "SPLFM on the FM-1's screen")
 

@@ -3,8 +3,9 @@
 # Copyright (C) 2026 Charles Vestal (fm1-ctl's tests/run_tests.sh)
 # Copyright (C) 2026 SPLNTR (splntrAVdesigns)
 # SPLFM's tests: the whole app in fm1-base's host simulator (app/tests/*.txt: keys, MIDI, settings across a reboot,
-# the sound, the screen reader, the companion files), with and without Bluetooth, and, when the package has been
-# built (./build.sh), the update path: an older install updating to this one. splfm-core's own DSP tests join in F2.
+# the sound, the screen reader, the companion files, the engine's presets), with and without Bluetooth; splfm-core's
+# own (tests/core: its unit tests and its golden renders against the website's JS voice); and, when the package has
+# been built (./build.sh), the update path: an older install updating to this one.
 #   tests/run_tests.sh
 set -u
 cd "$(dirname "$0")/.."
@@ -39,9 +40,32 @@ if [ -f $B/splfm.fwsc ]; then
 else
     echo "  skip update path (no $B/splfm.fwsc: ./build.sh)"
 fi
+# splfm-core: the device build (float only: a double would be software maths on the FM-1) and the reference build
+C=$OUT/core
+mkdir -p $C
+CW="-std=c99 -O2 -ffp-contract=off -Wall -Wextra -Werror -Wno-unused-parameter"
+# (the core's own units checked for doubles; the tests print with printf, which takes doubles)
+run core-build sh -c "$CC $CW -Wdouble-promotion -Iapp/core -Ibase/include -c app/core/splfm_core.c -o $C/core.o && \
+    $CC $CW -Wdouble-promotion -Iapp/core -c app/core/splfm_presets.c -o $C/presets.o && \
+    $CC $CW -Iapp/core -Ibase/include tests/core/core_test.c $C/core.o $C/presets.o -o $C/core_test && \
+    $CC $CW -Iapp/core tests/core/splfm_render.c $C/core.o $C/presets.o -o $C/splfm_render_dev && \
+    $CC $CW -DSPLFM_REF -Iapp/core tests/core/splfm_render.c app/core/splfm_core.c app/core/splfm_presets.c -lm \
+        -o $C/splfm_render_ref"
+run core-unit $C/core_test
+if command -v node >/dev/null 2>&1; then
+    run core-presets node tests/core/gen_presets.mjs --check
+    WASM=""                                  # the Lab page's WebAssembly build, when clang can make it
+    if run core-wasm sh tools/build_wasm.sh $C/wasm; then WASM=$C/wasm/splfm-core.wasm; fi
+    run core-golden node tests/core/golden.mjs $C $WASM
+    tail -16 $OUT/core-golden.log | sed 's/^/       /'
+elif [ -n "${CI:-}" ]; then
+    echo "  FAIL core-golden (no node: the golden renders need it)"; FAIL=1
+else
+    echo "  skip core-golden (no node)"
+fi
 run host-build sh build.sh --host
 mkdir -p $B/scenarios
-for t in basic companion; do
+for t in basic companion engine; do
     run "scenario-$t" scenario $B/host/splfm_host app/tests/$t.txt $B/scenarios
 done
 run host-build-usb sh build.sh --host --no-ble

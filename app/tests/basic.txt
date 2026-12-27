@@ -16,7 +16,13 @@ expect octave 1
 expect dirty 1
 turn PRESET 1
 wait 30
-expect wave 1
+expect preset 1
+turn PRESET -2
+wait 30
+expect preset 9
+turn PRESET 2
+wait 30
+expect preset 1
 turn K3 3
 wait 300
 expect turns5 3
@@ -31,7 +37,7 @@ expect store_writes 1
 reboot
 wait 600
 expect octave 1
-expect wave 1
+expect preset 1
 midi 90 3C 64
 wait 30
 expect note 60
@@ -42,7 +48,7 @@ expect peak_db_min -30
 midi 80 3C 00
 listen
 wait 100
-said SPLFM. OCTAVE +1. WAVE TRIANGLE
+said SPLFM. OCTAVE +1. PRESET SUB BASS
 tap ARP
 wait 30
 said BUTTON ARP

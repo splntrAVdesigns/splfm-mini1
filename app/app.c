@@ -1,46 +1,76 @@
 /* SPDX-License-Identifier: MPL-2.0
  * Copyright (C) 2026 Charles Vestal
  * Copyright (C) 2026 SPLNTR (splntrAVdesigns) */
-/* SPLFM hello (fm1-base's template app, renamed for Phase F1): every control on the screen as it arrives, by the name the app knows it by (plat.h B_*, EN_*,
- * the keys), and a few of them doing something: the keys play a voice and go out over USB-MIDI (MIDI in plays it
- * too), OCT- / OCT+ set the octave, PRESET the wave, MASTER the volume, SAVE stores the settings; the keys are
- * played with velocity and pressure (lib/touch.h), shown on them. One of each thing the platform offers, kept short. Part of the unity build (device/unity.c, host/plat_host.c), after the platform:
- * gfx.c and announce.c are in scope. */
+/* SPLFM on the FM-1, Phase F2a: the SPLFM Mini engine from splntr-microtools.com/lab (splfm-core, core/: the same
+ * voice, fx and ten factory presets, ported 1:1 and tested against the browser's) played by the FM-1's keys and MIDI.
+ * The screen still shows every control as it arrives, by the name the app knows it by (plat.h B_*, EN_*, the keys),
+ * from fm1-base's template: OCT- / OCT+ set the keys' octave, PRESET picks one of the ten presets, MASTER the volume,
+ * SAVE stores the settings; the keys play with velocity and pressure (lib/touch.h), shown on them. The device's
+ * controls for the engine's parameters (the encoders, the pages) come in Phase F3.
+ * Part of the unity build (device/unity.c, host/plat_host.c), after the platform: gfx.c and announce.c are in scope.
+ * splfm-core is compiled apart, at -O2 (fm1.toml o2). */
 #include "fastmath.h"
+#include "splfm_core.h"
 
 #define SET_MAGIC 0x54504C31u            /* "TPL1": the bring-up settings record (the template's; SPLFM's own patch/store format replaces it in F3) */
 typedef struct {
     uint32_t magic;
-    int8_t octave;                       /* -2 .. +2 */
-    uint8_t wave;                        /* 0 sine, 1 triangle */
+    int8_t octave;                       /* -2 .. +2: the keys' (the preset has an octave of its own) */
+    uint8_t preset;                      /* 0 .. SPLFM_NPRESETS-1 (F1's "wave" byte: the record's size is unchanged) */
     uint8_t ble_off;                     /* Bluetooth switched off (REC held); 0, the default: on */
     uint8_t rsv[1];
 } settings_t;
 static settings_t set;
 static uint8_t set_dirty;                /* changed since the last save: SAVE is lit */
 
-static const char *const WAVE_NAME[] = {"SINE", "TRIANGLE"};
+static void upper(const char *s, char *d)   /* a preset's name, as the screen and the screen reader say it */
+{
+    while (*s) {
+        *d++ = *s >= 'a' && *s <= 'z' ? (char)(*s - 32) : *s;
+        s++;
+    }
+    *d = 0;
+}
 /* the controls by their names in plat.h, in its order */
 static const char *const BTN_NAME[NB] = {"FX", "SEL", "ENV", "LFO", "EDIT", "GLO", "HOME", "SAVE", "ARP", "SEQ",
                                          "PLAY", "REC", "OCT-", "OCT+"};
 static const char *const ENC_NAME[NE] = {"SELECT", "ALGO", "PRESET", "K1", "K2", "K3", "K4"};
 
-/* ------------------------------------------------------------------ voice --- */
-/* one voice, the last note wins; the main loop and MIDI in set it, the audio interrupt plays it */
-static volatile int32_t voice_note = -1;     /* MIDI note, -1 = released */
-static volatile float voice_vel = 1.0f;      /* the note's velocity, 0..1 */
-static float voice_phase, voice_level, gain_now;   /* gain_now glides to MASTER: no step at a block's edge */
+/* ----------------------------------------------------------------- engine --- */
+/* splfm-core, its wavetables (98 KB) and delay lines (88 KB) in the pool RAM; the tables are built once at boot,
+ * in the delay lines' room before they are cleared (splfm_tables' scratch) */
+#define SR 44100u
+static splfm_wt_t wt[SPLFM_WT_LEN] PLAT_POOL;
+static union {
+    float scratch[SPLFM_TABLES_SCRATCH];
+    int16_t d[2][SPLFM_DELAY_LEN(SR)];
+} dly PLAT_POOL;
+static splfm_t syn;                      /* the audio interrupt's alone, but at boot */
 
-static void note_on(int32_t note, uint32_t vel)
+/* the main loop's notes and preset changes reach the engine through a queue, played at the next block's start (MIDI
+ * in arrives in the audio interrupt and goes straight to it). One writer, one reader: no lock */
+#ifndef RING_PUBLISH
+#define RING_PUBLISH() __asm__ volatile("" ::: "memory")
+#endif
+enum { SEV_ON, SEV_OFF, SEV_ALL, SEV_PRESET };
+#define NEV 64u
+static volatile uint32_t ev_q[NEV], ev_w, ev_r;
+static void ev_post(uint32_t type, uint32_t a, uint32_t b)
 {
-    voice_vel = (float)vel / 127.0f;
-    voice_note = note;
+    uint32_t w = ev_w;
+    if (w - ev_r >= NEV)                 /* full (the audio stopped?): dropped */
+        return;
+    ev_q[w % NEV] = type << 24 | (a & 0xFFFFu) << 8 | (b & 0xFFu);
+    RING_PUBLISH();
+    ev_w = w + 1u;
 }
-static void note_off(int32_t note)
-{
-    if (voice_note == note)
-        voice_note = -1;
-}
+
+static void note_on(int32_t note, uint32_t vel) { ev_post(SEV_ON, (uint32_t)note, vel); }
+static void note_off(int32_t note) { ev_post(SEV_OFF, (uint32_t)note, 0); }
+
+static volatile uint8_t muted;           /* app_panic: silence until the next start */
+static volatile int32_t sounding = -1;   /* the note the engine plays (-1: none held), for the screen and the tests */
+static float gain_now;                   /* glides to MASTER: no step at a block's edge */
 
 static volatile uint32_t midi_last, midi_last_port, midi_count;   /* the last message in (shown), and how many */
 static void midi_in(void)                    /* audio interrupt: the packets that came in */
@@ -55,38 +85,60 @@ static void midi_in(void)                    /* audio interrupt: the packets tha
             midi_count++;
         }
         if ((st & 0xF0u) == 0x90u && d2)
-            note_on((int32_t)d1, d2);
+            splfm_note_on(&syn, (int32_t)d1, (float)d2 / 127.0f);
         else if ((st & 0xF0u) == 0x80u || (st & 0xF0u) == 0x90u)
-            note_off((int32_t)d1);
+            splfm_note_off(&syn, (int32_t)d1);
+        else if ((st & 0xF0u) == 0xE0u)      /* pitch bend: +-2 semitones */
+            splfm_bend(&syn, (float)((int32_t)(d1 | (d2 & 0x7Fu) << 7) - 8192) * (2.0f / 8192.0f));
+        else if ((st & 0xF0u) == 0xB0u && (d1 == 120u || d1 == 123u))   /* all sound / all notes off */
+            splfm_all_off(&syn);
     }
+}
+
+static void ev_drain(void)                   /* audio interrupt: the main loop's events, in order */
+{
+    uint32_t r = ev_r;
+    while (r != ev_w) {
+        uint32_t e = ev_q[r % NEV], a = (e >> 8) & 0xFFFFu, b = e & 0xFFu;
+        switch (e >> 24) {
+        case SEV_ON: splfm_note_on(&syn, (int32_t)a, (float)b / 127.0f); break;
+        case SEV_OFF: splfm_note_off(&syn, (int32_t)a); break;
+        case SEV_ALL: splfm_all_off(&syn); break;
+        case SEV_PRESET:
+            if (a < SPLFM_NPRESETS)
+                splfm_patch(&syn, SPLFM_PRESETS[a].v);
+            break;
+        }
+        r++;
+    }
+    RING_PUBLISH();
+    ev_r = r;
 }
 
 void app_render(int32_t *lr, uint32_t n, uint32_t master_q12)
 {
-    uint32_t i;
-    int32_t note = voice_note;
-    float target = note >= 0 ? 0.25f * voice_vel : 0.0f;
-    float inc = note >= 0 ? 440.0f * fm_exp2f((float)(note - 69) / 12.0f) / 44100.0f : 0.0f;
-    float gain = (float)master_q12 / 4096.0f * 8300000.0f;   /* MASTER, read once a block */
+    float l[SPLFM_BLOCK], r[SPLFM_BLOCK];
+    float gain = (float)master_q12 / 4096.0f * 8388607.0f;   /* MASTER, read once a block; full scale 24-bit */
+    uint32_t i, k;
+    ev_drain();
     midi_in();
-    for (i = 0; i < n; i++) {
-        float s;
-        voice_level += (target - voice_level) * 0.002f;          /* ~10 ms attack and release */
-        gain_now += (gain - gain_now) * 0.004f;                  /* ~5 ms: turning MASTER does not click */
-        voice_phase += inc;
-        if (voice_phase >= 1.0f)
-            voice_phase -= 1.0f;
-        s = set.wave ? 4.0f * fm_fabsf(voice_phase - 0.5f) - 1.0f : fm_sinf(voice_phase * 6.2831853f);
-        s *= voice_level * gain_now;
-        lr[2 * i] = (int32_t)s;
-        lr[2 * i + 1] = (int32_t)s;
+    for (k = 0; k < n; k += SPLFM_BLOCK) {   /* the browser's control rate: 128 frames (APP_BLOCK is 256) */
+        uint32_t m = n - k < SPLFM_BLOCK ? n - k : SPLFM_BLOCK;
+        splfm_process(&syn, l, r, m);
+        splfm_limit(&syn, l, r, m, 0.98f);   /* (the browser's bus has a limiter: this stands in for it) */
+        for (i = 0; i < m; i++) {
+            gain_now += (gain - gain_now) * 0.004f;   /* ~5 ms: turning MASTER does not click */
+            lr[2u * (k + i)] = muted ? 0 : (int32_t)(l[i] * gain_now);
+            lr[2u * (k + i) + 1u] = muted ? 0 : (int32_t)(r[i] * gain_now);
+        }
     }
+    sounding = syn.nheld ? syn.note : -1;
 }
 
 void app_panic(void)
 {
-    voice_note = -1;
-    voice_level = 0.0f;
+    muted = 1;
+    sounding = -1;
 }
 
 /* --------------------------------------------------------------- settings --- */
@@ -94,18 +146,24 @@ static void settings_defaults(void)
 {
     set.magic = SET_MAGIC;
     set.octave = 0;
-    set.wave = 0;
+    set.preset = 0;
     set.ble_off = 0;
 }
 
 static void settings_load(void)          /* the saved settings, or the defaults when there are none or they are wrong */
 {
     if (plat_store_load(OBJ_SETTINGS, &set, sizeof set) != (int)sizeof set || set.magic != SET_MAGIC
-        || set.octave < -2 || set.octave > 2 || set.wave > 1u || set.ble_off > 1u)
+        || set.octave < -2 || set.octave > 2 || set.preset >= SPLFM_NPRESETS || set.ble_off > 1u)
         settings_defaults();
 }
 
-void app_init(void) { settings_load(); }
+void app_init(void)                      /* the engine, then the saved settings and their preset */
+{
+    splfm_tables(wt, dly.scratch);
+    splfm_init(&syn, (float)SR, wt, dly.d[0], dly.d[1]);
+    settings_load();
+    splfm_patch(&syn, SPLFM_PRESETS[set.preset].v);
+}
 
 /* --------------------------------------------------------------------- UI --- */
 static struct {
@@ -178,14 +236,15 @@ static void octave_text(char *t)
 /* a screen reader that has just started listening (or asks) hears the whole screen */
 static void speak(void)
 {
-    char t[96], o[4];
+    char t[96], o[4], o2[24];
     if (ann_on() && ann_where()) {
         octave_text(o);
         t[0] = 0;
         text_cat(t, APP_NAME ". OCTAVE ");
         text_cat(t, o);
-        text_cat(t, ". WAVE ");
-        text_cat(t, WAVE_NAME[set.wave]);
+        text_cat(t, ". PRESET ");
+        upper(SPLFM_PRESETS[set.preset].name, o2);
+        text_cat(t, o2);
         if (midi_count) {                    /* the last MIDI message in, as the screen shows it */
             static const char *const PORT[NPORTS] = {"USB", "BLE", "TRS"};
             static const char HEX[] = "0123456789ABCDEF";
@@ -223,7 +282,7 @@ static void octave_step(int32_t d)
     char t[4];
     if (o == set.octave)
         return;
-    voice_note = -1;                         /* a key held across the change would not find its note off */
+    ev_post(SEV_ALL, 0, 0);                   /* a key held across the change would not find its note off */
     set.octave = (int8_t)o;
     set_dirty = 1;
     octave_text(t);
@@ -325,7 +384,7 @@ static void input(void)
                 app_say("BUTTON", "REC");
         }
     }
-    for (k = 0; k < NE; k++) {               /* an encoder turned: its count; PRESET also changes the wave */
+    for (k = 0; k < NE; k++) {               /* an encoder turned: its count; PRESET the preset */
         char t[12];
         if ((e = plat_enc((int)k)) == 0)
             continue;
@@ -335,10 +394,14 @@ static void input(void)
         if (k == EN_ALGO && FM1B_BLE_CENTRAL && ui.looking) {
             btdev_choose(btdev_pick() + e);
             ble_device_say();
-        } else if (k == EN_PRESET) {
-            set.wave ^= 1u;
+        } else if (k == EN_PRESET) {         /* the next / previous preset, round */
+            char name[24];
+            set.preset = (uint8_t)(((int32_t)set.preset + e % (int32_t)SPLFM_NPRESETS + (int32_t)SPLFM_NPRESETS) %
+                                   (int32_t)SPLFM_NPRESETS);
             set_dirty = 1;
-            app_say("WAVE", WAVE_NAME[set.wave]);
+            ev_post(SEV_PRESET, set.preset, 0);
+            upper(SPLFM_PRESETS[set.preset].name, name);
+            app_say("PRESET", name);
         } else {
             int_text(ui.turns[k], t);
             app_say(ENC_NAME[k], t);
@@ -376,7 +439,7 @@ static void key_cell(int32_t x, int32_t y, int32_t w, int32_t h, uint32_t k, uin
 static void draw(void)
 {
     char t[24];
-    int32_t note = voice_note;
+    int32_t note = sounding;
     uint32_t i, now = plat_ms(), pct = plat_master() * 100u / 4096u;
     static const uint8_t WK[16] = PLAT_WHITE_KEYS, BK[11] = PLAT_BLACK_KEYS;
     /* the header: the name and the note, or a message for a moment */
@@ -430,8 +493,15 @@ static void draw(void)
     octave_text(t);
     cv_text(4, 36, &FONT_XS, "OCT", C_GRAY);
     cv_text(30, 36, &FONT_XS, t, C_HI);
-    cv_text(64, 36, &FONT_XS, "PRESET", C_GRAY);
-    cv_text(112, 36, &FONT_XS, WAVE_NAME[set.wave], C_HI);
+    {                                        /* the preset: its number and name */
+        char name[24];
+        t[0] = (char)('0' + (set.preset + 1u) / 10u);
+        t[1] = (char)('0' + (set.preset + 1u) % 10u);
+        t[2] = 0;
+        upper(SPLFM_PRESETS[set.preset].name, name);
+        cv_text(52, 36, &FONT_XS, t, C_GRAY);
+        cv_text(68, 36, &FONT_XS, name, C_HI);
+    }
     if (midi_count) {                        /* the last MIDI message in, and where from */
         static const char *const PORT[NPORTS] = {"USB", "BLE", "TRS"};
         static const char HEX[] = "0123456789ABCDEF";
@@ -451,6 +521,10 @@ static void draw(void)
     int_text((int32_t)pct, t);
     text_cat(t, "%");
     cv_text(204, 36, &FONT_XS, t, C_HI);
+    cv_text(178, 48, &FONT_XS, "CPU", C_GRAY);   /* the render's share of its budget (plat_cpu_pct) */
+    int_text((int32_t)plat_cpu_pct(), t);
+    text_cat(t, "%");
+    cv_text(204, 48, &FONT_XS, t, C_WHITE);
     cv_blit(0, 180);
 }
 
@@ -463,7 +537,8 @@ void app_ui_init(void)
 
 void app_frame(void)
 {
-    static uint32_t last_pct, lit_until, last_ble, last_midi;
+    static uint32_t last_pct, lit_until, last_ble, last_midi, last_cpu, cpu_at;
+    static int32_t last_note = -2;
     uint32_t i, now = plat_ms(), pct = plat_master() * 100u / 4096u;
     input();
     speak();
@@ -485,8 +560,14 @@ void app_frame(void)
             if (ev == BTDEV_CONNECTED || ev == BTDEV_NO_ANSWER || ev == BTDEV_LOST)
                 app_say("DEVICE", btdev_word(ev));
     }
-    if (midi_count != last_midi) {
+    if (midi_count != last_midi || sounding != last_note) {   /* (MIDI in plays notes the keys did not) */
         last_midi = midi_count;
+        last_note = sounding;
+        ui.redraw = 1;
+    }
+    if (now - cpu_at >= 500u && plat_cpu_pct() != last_cpu) {   /* the CPU readout, twice a second at most */
+        cpu_at = now;
+        last_cpu = plat_cpu_pct();
         ui.redraw = 1;
     }
     if (pct != last_pct || (uint32_t)(plat_ble_connected() | plat_ble_device() << 1) != last_ble ||
@@ -512,6 +593,7 @@ void app_file_changed(uint32_t obj)      /* the computer replaced the settings: 
     if (obj != OBJ_SETTINGS)
         return;
     settings_load();
+    ev_post(SEV_PRESET, set.preset, 0);
     set_dirty = 0;
     ui.redraw = 1;
 }
@@ -521,10 +603,10 @@ int app_expect(const char *what, int *got)
 {
     if (!strcmp(what, "octave"))
         *got = set.octave;
-    else if (!strcmp(what, "wave"))
-        *got = set.wave;
-    else if (!strcmp(what, "note"))
-        *got = voice_note;
+    else if (!strcmp(what, "preset"))
+        *got = set.preset;
+    else if (!strcmp(what, "note"))      /* the note the engine plays, -1 none */
+        *got = sounding;
     else if (!strcmp(what, "dirty"))
         *got = set_dirty;
     else if (!strcmp(what, "vel"))           /* the last key's velocity and pressure */
