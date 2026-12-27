@@ -642,8 +642,9 @@ void splfm_voice_render(splfm_t *s, float *out, uint32_t n)   /* render(): one s
     c.index = (s->s_fm + (dest == 2 ? lfo_now * K(0.5) : 0)) * K(3.2);
     c.fb = s->s_fb * K(1.2);
     c.openv = s->s_openv;
-    /* the level: a chord's notes share the headroom (POLY -6 dB, ECO -9 dB a note; MONO as the website) */
-    c.gain = s->s_level * (mode_of(s) == 2 ? K(0.35) : mode_of(s) == 1 ? K(0.5) : 1);
+    /* the level: a chord's notes share the headroom (POLY -9 dB, ECO -12 dB a note; MONO as the website), so a full
+     * chord at full velocity peaks about where one MONO note does (the FM-1's speaker distorts near full scale) */
+    c.gain = s->s_level * (mode_of(s) == 2 ? K(0.25) : mode_of(s) == 1 ? K(0.35) : 1);
     unison(s, &c);
     if (c.side)
         for (i = 0; i < n; i++)
