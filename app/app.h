@@ -24,12 +24,22 @@ int splfm_ble_off(void);
 
 /* the store: the app's objects, the panel calibration (the platform's) and Bluetooth's address and pairing among
  * them, and their flash offsets */
-enum { OBJ_SETTINGS, OBJ_PANEL, OBJ_BLE, OBJ_NOBJ };
-#define APP_STORE_MAP {0xFC000u, 0xDC000u, 0xDE000u}
+enum { OBJ_SETTINGS, OBJ_PANEL, OBJ_BLE, OBJ_BANK0, OBJ_NOBJ = OBJ_BANK0 + 8 };
+/* the user banks (app/bank.c): 8 objects of 16 patches, 0xC0000 .. 0xCFFFF in the data area */
+#define APP_STORE_MAP {0xFC000u, 0xDC000u, 0xDE000u, 0xC0000u, 0xC2000u, 0xC4000u, 0xC6000u, 0xC8000u, 0xCA000u, \
+                       0xCC000u, 0xCE000u}
 
 /* the objects a computer may keep as files (fm1.toml companion = true: web/companion, tools/fm1_companion.py): object,
  * kind, what it may do, the file's name. Never OBJ_PANEL (the unit's own) or OBJ_BLE (this FM-1's pairings) */
-#define APP_FILE_OBJS {{OBJ_SETTINGS, PLAT_FK_SETTINGS, PLAT_FF_READ | PLAT_FF_WRITE, "settings"}}
+#define APP_FILE_OBJS {{OBJ_SETTINGS, PLAT_FK_SETTINGS, PLAT_FF_READ | PLAT_FF_WRITE, "settings"}, \
+    {OBJ_BANK0 + 0, PLAT_FK_BANK, PLAT_FF_READ | PLAT_FF_WRITE, "bank1"}, \
+    {OBJ_BANK0 + 1, PLAT_FK_BANK, PLAT_FF_READ | PLAT_FF_WRITE, "bank2"}, \
+    {OBJ_BANK0 + 2, PLAT_FK_BANK, PLAT_FF_READ | PLAT_FF_WRITE, "bank3"}, \
+    {OBJ_BANK0 + 3, PLAT_FK_BANK, PLAT_FF_READ | PLAT_FF_WRITE, "bank4"}, \
+    {OBJ_BANK0 + 4, PLAT_FK_BANK, PLAT_FF_READ | PLAT_FF_WRITE, "bank5"}, \
+    {OBJ_BANK0 + 5, PLAT_FK_BANK, PLAT_FF_READ | PLAT_FF_WRITE, "bank6"}, \
+    {OBJ_BANK0 + 6, PLAT_FK_BANK, PLAT_FF_READ | PLAT_FF_WRITE, "bank7"}, \
+    {OBJ_BANK0 + 7, PLAT_FK_BANK, PLAT_FF_READ | PLAT_FF_WRITE, "bank8"}}
 int app_file_busy(void);                 /* 1: no file written now (playing) */
 void app_file_changed(uint32_t obj);     /* the computer wrote obj: load it again */
 

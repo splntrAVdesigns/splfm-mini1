@@ -68,7 +68,7 @@ else
 fi
 run host-build sh build.sh --host
 mkdir -p $B/scenarios
-for t in basic companion engine ui intro; do
+for t in basic companion engine ui intro banks; do
     run "scenario-$t" scenario $B/host/splfm-mini1_host app/tests/$t.txt $B/scenarios
 done
 run host-build-usb sh build.sh --host --no-ble

@@ -189,7 +189,7 @@ CPU, the share of its time the sound takes.
 | PRESET | Picks one of the 13 presets on any page: the Lab page's ten (Init, Sub Bass, Glass Pluck, Wobble, Air Pad, Acid Line, FM Bell, Hollow Lead, Reese Growl and Shimmer), then Init Poly, Init Unison and Init Eco. A new preset starts from its own settings. |
 | OCT− · OCT+ | Set the keys' octave, from −2 to +2. Each preset has its own octave too. |
 | MASTER | Sets the volume. |
-| SAVE | Saves the octave, the preset, the colors, whether Bluetooth is on or off, and the global settings and the pattern. SAVE lights while there's something to save. |
+| SAVE | Press: saves the settings (the octave, the preset, the colors, whether Bluetooth is on or off, the global settings and the pattern); lit while there's something to save. Hold: saves the sound as a patch in one of the 128 user slots (see Saving). |
 | REC | On the SEQ page, step entry on and off (see Sequencer); lit during step entry. Elsewhere, press it to find and connect a Bluetooth MIDI device. Hold it for a second, on any page, to switch Bluetooth off or on. For details, see MIDI and audio. |
 
 **Colors.** The displays take one of the Lab's five palettes: Cyber, Acid, Sunset, Ultraviolet and Toxic. Turn ALGO
@@ -201,11 +201,27 @@ on the Play view to pick one; it tints the scope, the bars and every page's disp
 
 ## 4. Saving
 
-Press SAVE to keep the octave, the preset, the colors and whether Bluetooth is on. They come back the next time the
-FM-1 starts. SAVE stays lit while there are changes to save.
+Press SAVE to keep the settings: the octave, the preset in use, the colors, whether Bluetooth is on, the global
+settings and the pattern. They come back the next time the FM-1 starts. SAVE stays lit while there are changes to
+save.
 
-Your edits to a preset's sound play until you change the preset, but they aren't saved yet: saving your own sounds
-comes with the preset library, in a later build.
+**Your own patches.** The FM-1 has 128 user slots, U1-01 to U8-16 (8 banks of 16), for sounds you've made:
+1. Edit a preset until it sounds the way you want.
+2. **Hold SAVE** for about half a second. The save screen opens at the patch's own slot (when it's already one of
+   yours) or the first empty one. The header shows the slot and what's in it now.
+3. Turn **PRESET** to pick any of the 128 slots.
+4. Press **SAVE** to save it there. Any other button cancels, and nothing is saved.
+
+A saved patch keeps the name of the sound it came from. When another slot already has that name, it gets the next
+number ("REESE GROWL 2"); saving over its own slot keeps its name. Saving takes a moment, and the sound pauses for
+it. The global settings (tempo, swing, the arp, the MIDI channel and the clock, the scale) aren't part of a patch:
+they stay as they are when you change patches.
+
+PRESET steps through the factory presets, then the slots you've filled; the header shows USER U1-03 for one of
+yours. Your banks are also files for the companion page (bank1 to bank8), to back them up or copy them to another
+FM-1.
+
+![The save screen](img/screen-save.png "The save screen")
 
 ---
 

@@ -1,0 +1,99 @@
+# F3: the user banks (app/bank.c). SAVE held 0.6 s: the save screen, at the first empty slot (or the patch's own);
+# PRESET picks any of the 128 (U1-01 .. U8-16); SAVE saves the patch as the pages have it; anything else cancels.
+# A short SAVE saves the settings, as before. PRESET steps through the factory's presets, then the filled slots.
+# Run by tests/run_tests.sh:
+#   app/build/host/splfm-mini1_host app/tests/banks.txt app/build/scenarios
+wait 4000
+expect user1 0
+turn PRESET 8
+wait 30
+expect preset 8
+listen
+# an edit: OSC's K1 (the table position)
+tap EDIT
+wait 30
+turn K1 -7
+wait 30
+expect page 1
+# hold SAVE: the screen at U1-01, EMPTY
+press SAVE
+wait 700
+expect save_mode 1
+expect save_slot 1
+said SAVE TO U1-01 EMPTY
+release SAVE
+wait 30
+expect save_mode 1
+turn PRESET 2
+wait 30
+expect save_slot 3
+said SAVE TO U1-03 EMPTY
+tap SAVE
+wait 60
+expect save_mode 0
+expect user3 1
+expect preset 130
+said SAVED U1-03 REESE GROWL
+# PRESET: back to the factory's last, on to the saved one (its edit kept)
+turn PRESET -1
+wait 30
+expect preset 12
+turn PRESET 1
+wait 30
+expect preset 130
+said PRESET REESE GROWL
+expect engine0 830
+# a second save from the factory's Reese Growl: the next free slot, the name numbered
+turn PRESET -5
+wait 30
+expect preset 8
+press SAVE
+wait 700
+release SAVE
+wait 30
+expect save_slot 1
+tap SAVE
+wait 60
+expect user1 1
+said SAVED U1-01 REESE GROWL 2
+# saved over itself: the same slot, the same name
+press SAVE
+wait 700
+release SAVE
+wait 30
+expect save_slot 1
+tap SAVE
+wait 60
+said SAVED U1-01 REESE GROWL 2
+# anything else leaves the save screen; nothing saved
+press SAVE
+wait 700
+release SAVE
+wait 30
+expect save_mode 1
+tap HOME
+wait 30
+expect save_mode 0
+said SAVE CANCELLED
+expect user2 0
+# PRESET steps over the empty slots: U1-01, U1-03, then round to the first factory preset
+turn PRESET 1
+wait 30
+expect preset 130
+turn PRESET 1
+wait 30
+expect preset 0
+# a short SAVE: the settings (the preset in use); kept over a reboot with the banks
+turn PRESET -1
+wait 30
+expect preset 130
+tap SAVE
+wait 60
+expect dirty 0
+reboot
+wait 4000
+expect preset 130
+expect user1 1
+expect user3 1
+expect user2 0
+expect engine0 830

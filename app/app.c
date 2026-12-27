@@ -113,6 +113,22 @@ static const splfm_patch_t *preset_at(uint32_t i)
 {
     return i < SPLFM_NPRESETS ? &SPLFM_PRESETS[i] : &SPLFM_TEMPLATES[i < NPRE ? i - SPLFM_NPRESETS : 0u];
 }
+/* the user slots (bank.c): set.preset USER_BASE + u is user slot u (0..127: bank u / 16, slot u % 16) */
+#define PV2_NAME 16u                     /* a patch's name: 15 characters and its NUL ("": an empty slot) */
+#define BANK_SLOTS 16u
+#define NBANKS 8u
+#define NUSER (BANK_SLOTS * NBANKS)
+#define USER_BASE 128u
+static char user_name[NUSER][PV2_NAME];  /* each slot's name ("": empty) */
+/* the user patch in use, as values: the main loop decodes it into the next of four buffers and then posts
+ * SEV_PRESET with that buffer's number, so the render never reads one being written */
+static float user_v[4][SPLFM_NPARAM];
+static uint32_t user_cur;
+static int user_used(uint32_t u);
+static int user_load(uint32_t u, float *v);
+static void banks_init(void);
+static const char *preset_name(uint32_t i) { return i >= USER_BASE ? user_name[(i - USER_BASE) % NUSER] : preset_at(i)->name; }
+static const float *preset_v(uint32_t i) { return i >= USER_BASE ? user_v[user_cur] : preset_at(i)->v; }
 static splfm_t syn;                      /* the audio interrupt's alone, but at boot */
 
 /* the main loop's notes and preset changes reach the engine through a queue, played at the next block's start (MIDI
@@ -208,9 +224,9 @@ static void ev_drain(void)                   /* audio interrupt: the main loop's
         case SEV_OFF: splfm_key(&syn, (int32_t)a, 0, 0); break;
         case SEV_ALL: splfm_all_off(&syn); break;
         case SEV_PRESET:
-            if (a < NPRE) {
+            if (a < NPRE || a >= USER_BASE) {   /* (a user slot's: in buffer b) */
                 uint32_t g;
-                splfm_patch(&syn, preset_at(a)->v);
+                splfm_patch(&syn, a < NPRE ? preset_at(a)->v : user_v[b & 3u]);
                 for (g = 0; g < NGLOB; g++)  /* (the global settings stay) */
                     splfm_set(&syn, GLOBALS[g], global_get(GLOBALS[g]));
             }
@@ -454,11 +470,14 @@ static void settings_load(void)          /* the saved settings, or the defaults 
         }
     }
     if (got != (int)sizeof set || set.magic != SET_MAGIC
-        || set.octave < -2 || set.octave > 2 || set.preset >= NPRE || set.ble_off > 1u
+        || set.octave < -2 || set.octave > 2 || (set.preset >= NPRE && set.preset < USER_BASE) || set.ble_off > 1u
         || set.palette >= 5u || set.bpm < 40u || set.bpm > 240u || set.swing > 50u || set.arp_mode > 3u
         || set.arp_rate > 5u || set.arp_oct < 1u || set.arp_oct > 4u || set.arp_gate < 5u || set.arp_gate > 100u
         || set.midi_ch > 16u || set.scale > 5u || set.root > 11u || set.sync > 2u)
         settings_defaults();
+    if (set.preset >= USER_BASE && !(user_used(set.preset - USER_BASE) &&   /* a user slot: kept if it holds one */
+                                     user_load(set.preset - USER_BASE, user_v[user_cur])))
+        set.preset = 0;
 }
 
 void app_init(void)                      /* the engine, then the saved settings and their preset */
@@ -466,8 +485,9 @@ void app_init(void)                      /* the engine, then the saved settings 
     splfm_tables(wt, dly.scratch);
     splfm_init(&syn, (float)SR, wt, dly.d[0], dly.d[1]);
     splfm_reverb_mem(&syn, rvb, SPLFM_REVERB_LEN(SR));
+    banks_init();
     settings_load();
-    splfm_patch(&syn, preset_at(set.preset)->v);
+    splfm_patch(&syn, preset_v(set.preset));
     {
         uint32_t g;
         for (g = 0; g < NGLOB; g++)
@@ -495,6 +515,9 @@ static struct {
     int8_t oct_before;                   /* the octave before OCT- or OCT+ went down (both together: a rest, unchanged) */
     int32_t knote[NKEYS];                /* the note each key sounds (the scale's) */
     uint32_t transport, lit;             /* MIDI Start / Stop seen (ck_transport); the keys lit */
+    uint32_t save_t;                     /* SAVE down since (0: up): a press saves the settings, a hold a patch */
+    uint8_t save_mode;                   /* the save screen: PRESET picks the slot */
+    uint32_t save_slot;
     uint32_t lit_btn, mid_btn;           /* the buttons lit, and half-lit */
 } ui;
 
@@ -521,6 +544,8 @@ static void int_text(int32_t v, char *b)     /* signed, no padding */
         *b++ = t[--n];
     *b = 0;
 }
+
+#include "bank.c"                        /* the user banks: 128 slots, splfm patch v2 */
 
 void app_say(const char *a, const char *b)
 {
@@ -562,7 +587,7 @@ static void speak(void)
         text_cat(t, APP_NAME ". OCTAVE ");
         text_cat(t, o);
         text_cat(t, ". PRESET ");
-        upper(preset_at(set.preset)->name, o2);
+        upper(preset_name(set.preset), o2);
         text_cat(t, o2);
         if (midi_count) {                    /* the last MIDI message in, as the screen shows it */
             static const char *const PORT[NPORTS] = {"USB", "BLE", "TRS"};
@@ -661,6 +686,101 @@ static void dsp_update(void)
 
 #include "ui.c"
 
+/* ------------------------------------------------------------ presets --- */
+/* the presets as PRESET steps through them: the factory's, then the user slots that hold a patch, round */
+static uint32_t preset_step(uint32_t from, int32_t e)
+{
+    uint32_t order[NPRE + NUSER], n = 0, i, at = 0;
+    for (i = 0; i < NPRE; i++)
+        order[n++] = i;
+    for (i = 0; i < NUSER; i++)
+        if (user_used(i))
+            order[n++] = USER_BASE + i;
+    for (i = 0; i < n; i++)
+        if (order[i] == from)
+            at = i;
+    return order[(uint32_t)(((int32_t)at + e % (int32_t)n + (int32_t)n) % (int32_t)n)];
+}
+static void preset_select(uint32_t i)    /* a preset (a user slot: read from the flash), to the engine and the pages */
+{
+    char name[24];
+    uint32_t buf = 0;
+    if (i >= USER_BASE) {
+        uint32_t next = (user_cur + 1u) & 3u;
+        if (!user_load(i - USER_BASE, user_v[next])) {
+            app_say("PRESET", "EMPTY");
+            return;
+        }
+        user_cur = buf = next;
+    }
+    set.preset = (uint8_t)i;
+    set_dirty = 1;
+    ev_post(SEV_PRESET, i, buf);
+    upper(preset_name(i), name);
+    patch_from_preset();
+    app_say("PRESET", name);
+}
+static void save_say(void)               /* "SAVE TO U1-03" "EMPTY" / its patch's name */
+{
+    char t[24], n[24];
+    t[0] = 0;
+    text_cat(t, "SAVE TO ");
+    user_tag(ui.save_slot, n);
+    text_cat(t, n);
+    if (user_used(ui.save_slot))
+        upper(user_name[ui.save_slot], n);
+    else
+        n[0] = 0, text_cat(n, "EMPTY");
+    app_say(t, n);
+    ui.redraw = 1;
+}
+/* SAVE held: the save screen; PRESET picks a user slot, SAVE saves the patch as it is now there, anything else
+ * leaves it */
+static void save_begin(void)
+{
+    uint32_t u;
+    if (set.preset >= USER_BASE)         /* a user patch: its own slot */
+        u = set.preset - USER_BASE;
+    else
+        for (u = 0; u < NUSER - 1u && user_used(u); u++)   /* else the first empty one */
+            ;
+    ui.save_mode = 1;
+    ui.save_slot = u;
+    save_say();
+}
+static void save_commit(void)
+{
+    char name[PV2_NAME], t[24];
+    float v[SPLFM_NPARAM];
+    uint32_t i, u = ui.save_slot;
+    for (i = 0; i < SPLFM_NPARAM; i++)   /* the patch as the pages have it (the global settings: theirs, not saved) */
+        v[i] = is_global(i) ? SPLFM_PARAMS[i].def : pg.p[i];
+    user_name_for(preset_name(set.preset), u, name);
+    ui.save_mode = 0;
+    if (user_save(u, name, v) != 0) {
+        app_say("SAVE", "FAILED");
+        return;
+    }
+    {                                    /* that slot is now the preset in use */
+        uint32_t next = (user_cur + 1u) & 3u;
+        for (i = 0; i < SPLFM_NPARAM; i++)
+            user_v[next][i] = v[i];
+        user_cur = next;
+    }
+    set.preset = (uint8_t)(USER_BASE + u);
+    set_dirty = 1;
+    t[0] = 0;
+    text_cat(t, "SAVED ");
+    {
+        char g[8];
+        user_tag(u, g);
+        text_cat(t, g);
+    }
+    upper(name, name);
+    app_say(t, name);
+    ui.redraw = 1;
+}
+
 static uint32_t midi_out_ch(void) { return set.midi_ch ? set.midi_ch - 1u : 0u; }   /* (OMNI sends on 1) */
 
 static uint32_t key_lit(int32_t note)       /* the key a note sounds on, at this octave (none: 0) */
@@ -704,6 +824,15 @@ static void input(void)
             continue;
         if (pg.intro)                        /* a button ends the intro (and does what it does) */
             pg.intro = 0, ui.redraw = 1;
+        if (ui.save_mode) {                  /* the save screen: SAVE saves, anything else leaves it */
+            if (k == B_SAVE)
+                save_commit();
+            else {
+                ui.save_mode = 0;
+                app_say("SAVE", "CANCELLED");
+            }
+            continue;
+        }
         if (k == B_OCTDN || k == B_OCTUP) {
             if (ui.seq_rec && (btn >> (k == B_OCTDN ? B_OCTUP : B_OCTDN) & 1u)) {   /* both: a rest (the octave kept) */
                 octave_step(ui.oct_before - set.octave);
@@ -728,14 +857,25 @@ static void input(void)
             ui.redraw = 1;
         } else if (ui_button(k)) {             /* a page, the Play view, GLO */
         } else if (k == B_SAVE) {
+            ui.save_t = plat_ms() | 1u;          /* on release (a hold: the save screen) */
+        } else {
+            app_say("BUTTON", BTN_NAME[k]);
+        }
+    }
+    if (ui.save_t) {                         /* SAVE: held 0.6 s, the save screen; a press, the settings */
+        if (btn >> B_SAVE & 1u) {
+            if (plat_ms() - ui.save_t >= 600u) {
+                ui.save_t = 0;
+                save_begin();
+            }
+        } else {
+            ui.save_t = 0;
             if (plat_store_save(OBJ_SETTINGS, &set, sizeof set) == 0) {
                 set_dirty = 0;
                 app_say("SAVED", "");
             } else {
                 app_say("SAVE", "FAILED");
             }
-        } else {
-            app_say("BUTTON", BTN_NAME[k]);
         }
     }
     if (FM1B_BLE && ui.rec_t) {             /* REC: held a second, Bluetooth on / off; a press, a device */
@@ -766,15 +906,11 @@ static void input(void)
         if (k == EN_ALGO && FM1B_BLE_CENTRAL && ui.looking) {
             btdev_choose(btdev_pick() + e);
             ble_device_say();
-        } else if (k == EN_PRESET) {         /* the next / previous preset, round */
-            char name[24];
-            set.preset = (uint8_t)(((int32_t)set.preset + e % (int32_t)NPRE + (int32_t)NPRE) %
-                                   (int32_t)NPRE);
-            set_dirty = 1;
-            ev_post(SEV_PRESET, set.preset, 0);
-            upper(preset_at(set.preset)->name, name);
-            patch_from_preset();
-            app_say("PRESET", name);
+        } else if (k == EN_PRESET && ui.save_mode) {   /* the save screen: the slot, all 128 */
+            ui.save_slot = (uint32_t)(((int32_t)ui.save_slot + e % (int32_t)NUSER + (int32_t)NUSER) % (int32_t)NUSER);
+            save_say();
+        } else if (k == EN_PRESET) {         /* the next / previous preset (factory, then the user's), round */
+            preset_select(preset_step(set.preset, e));
         } else if (!ui_encoder(k, e)) {
             int_text(ui.turns[k], t);
             app_say(ENC_NAME[k], t);
@@ -901,12 +1037,17 @@ void app_frame(void)
 /* the computer's side (fm1.toml companion = true: docs/COMPANION.md): the saved settings are a file a page can
  * download and send back (app.h APP_FILE_OBJS); the platform checks a file whole before it saves it */
 int app_file_busy(void) { return 0; }   /* (nothing plays on its own here: a file may come at any time) */
-void app_file_changed(uint32_t obj)      /* the computer replaced the settings: use them */
+void app_file_changed(uint32_t obj)      /* the computer replaced the settings or a bank: use them */
 {
+    if (obj >= OBJ_BANK0 && obj < OBJ_BANK0 + NBANKS) {   /* a bank: its names (the patch in use plays on) */
+        banks_init();
+        ui.redraw = 1;
+        return;
+    }
     if (obj != OBJ_SETTINGS)
         return;
     settings_load();
-    ev_post(SEV_PRESET, set.preset, 0);
+    ev_post(SEV_PRESET, set.preset, user_cur);
     patch_from_preset();
     palette_build(set.palette);
     set_dirty = 0;
@@ -955,6 +1096,12 @@ int app_expect(const char *what, int *got)
         *got = (int)(ui.lit_btn >> (what[4] == 'a' ? B_ARP : what[4] == 'p' ? B_PLAY : B_REC) & 1u);
     else if (!strcmp(what, "mid_arp"))  /* ARP half-lit */
         *got = (int)(ui.mid_btn >> B_ARP & 1u);
+    else if (!strcmp(what, "save_mode"))  /* the save screen (SAVE held) */
+        *got = ui.save_mode;
+    else if (!strcmp(what, "save_slot"))  /* its slot, 1..128 */
+        *got = (int)ui.save_slot + 1;
+    else if (!strncmp(what, "user", 4) && what[4] >= '0' && what[4] <= '9')   /* userN: slot N (1..128) holds a patch */
+        *got = user_used((uint32_t)(atoi(what + 4) + 127) % NUSER);
     else if (!strcmp(what, "clock_ext"))  /* following a MIDI clock */
         *got = ck_ext;
     else if (!strcmp(what, "bpm10"))     /* the engine's tempo, in tenths */
