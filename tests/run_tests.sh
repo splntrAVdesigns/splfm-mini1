@@ -51,13 +51,15 @@ run core-build sh -c "$CC $CW -Wdouble-promotion -Iapp/core -Ibase/include -c ap
         -o $C/core_test && \
     $CC $CW -Iapp/core tests/core/splfm_render.c $C/core.o $C/presets.o -o $C/splfm_render_dev && \
     $CC $CW -DSPLFM_REF -Iapp/core tests/core/splfm_render.c app/core/splfm_core.c app/core/splfm_presets.c -lm \
-        -o $C/splfm_render_ref"
+        -o $C/splfm_render_ref && \
+    $CC $CW -Iapp/core tests/core/player_render.c $C/core.o $C/presets.o -o $C/player_render"
 run core-unit $C/core_test
 if command -v node >/dev/null 2>&1; then
     run core-presets node tests/core/gen_presets.mjs --check
     WASM=""                                  # the Lab page's WebAssembly build, when clang can make it
     if run core-wasm sh tools/build_wasm.sh $C/wasm; then WASM=$C/wasm/splfm-core.wasm; fi
     run core-golden node tests/core/golden.mjs $C $WASM
+    if [ -n "$WASM" ]; then run core-wasm-player node tests/core/wasm_player.mjs $WASM $C/player_render; fi
     tail -16 $OUT/core-golden.log | sed 's/^/       /'
 elif [ -n "${CI:-}" ]; then
     echo "  FAIL core-golden (no node: the golden renders need it)"; FAIL=1
