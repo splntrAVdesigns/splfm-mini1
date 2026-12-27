@@ -54,6 +54,7 @@ page's two switches on SELECT and ALGO.
 | FX | FX | The X/Y pad (drive across, delay mix up) and the filter's curve | Cutoff, res, drive (X), delay mix (Y) | Delay time · feedback |
 | VOICE | EDIT twice | The voices, lit with their notes while they sound, and the unison copies across the stereo field | Unison, detune, spread, warp amount | Mode (MONO, POLY 4, ECO 8) · octave |
 | SUB | EDIT three times | The sub's wave under the note's, and the noise, brighter or darker with its color | Sub level, noise level, noise color, key tracking | Sub octave (−1, −2) · sub wave (sine, square) |
+| FILTER | FX twice | The filter's response, its cutoff marked, and dotted lines where key tracking moves it an octave either way | Cutoff, res, filter drive, key tracking | Type (LP 12, LP 24, BP, HP, NOTCH) · – |
 
 ![The OSC page: the wavetable display, WT POS 70 % lit on K1, octave and retrigger on the switches](img/screen-osc.png "The OSC page")
 
@@ -92,6 +93,15 @@ The warp's amount is K4 on the VOICE page.
 
 ![The SUB page: a sine sub an octave down under the note, and dark noise](img/screen-sub.png "The SUB page")
 
+**Filter.** Each note has its own filter, so chords and unison stay clear. The FILTER page (FX twice) sets it:
+- **TYPE** (SELECT): **LP 12** (the Lab's, gentle), **LP 24** (steeper, darker), **BP** (only a band around the cutoff), **HP** (takes the lows away) and **NOTCH** (takes a band out).
+- **CUTOFF** and **RES** are the same as on the FX page.
+- **DRIVE** saturates the sound going into the filter, per note. It is not the FX page's drive, which comes after.
+- **KEY TRK** lets the cutoff follow the note: at 100 % it moves an octave for each octave you play, so high notes are as bright as low ones.
+- In every preset the type is LP 12, with no filter drive or key tracking, so the Lab's ten sound as on the website.
+
+![The FILTER page: LP 24 with 65 % resonance and key tracking at 60 %](img/screen-filter.png "The FILTER page")
+
 Turning a knob lights it and shows its value top right for a moment. The footer shows the preset, the volume and
 CPU, the share of its time the sound takes.
 
@@ -102,7 +112,7 @@ CPU, the share of its time the sound takes.
 | Control | What it does |
 | --- | --- |
 | Keys | Play SPLFM, louder the harder they land. Each key also sends its note with its velocity over USB and Bluetooth, on channel 1. Press a held key harder to send aftertouch. In MONO one note sounds at a time (the last key pressed); POLY and ECO play chords (see Voices). |
-| EDIT · SEL · ENV · LFO · FX | Open the OSC, FM, ENV, LFO and FX pages. Press the open page's button again for the Play view; EDIT goes OSC, VOICE, SUB, then the Play view. |
+| EDIT · SEL · ENV · LFO · FX | Open the OSC, FM, ENV, LFO and FX pages. Press the open page's button again for the Play view; EDIT goes OSC, VOICE, SUB, then the Play view; FX goes FX, FILTER, then the Play view. |
 | HOME | The Play view, and from it back to the last page. |
 | K1 – K4 | The page's four knobs. On the Play view they're the last page's, and the value shows by the note. |
 | SELECT · ALGO | The page's two switches. On the Play view, SELECT shows the scope and bars, the scope, or the bars, and ALGO picks the displays' colors (below). |

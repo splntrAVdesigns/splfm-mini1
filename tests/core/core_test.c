@@ -219,7 +219,7 @@ static void test_denormals(void)
             splfm_process(&s, l, r, SPLFM_BLOCK);
             for (k = 0; k < SPLFM_BLOCK; k++)
                 bad += !normal_or_zero(l[k]) || !normal_or_zero(r[k]);
-            bad += !normal_or_zero(s.v[0].env) + !normal_or_zero(s.v[0].mod_env) + !normal_or_zero(s.ic1) + !normal_or_zero(s.ic2);
+            bad += !normal_or_zero(s.v[0].env) + !normal_or_zero(s.v[0].mod_env) + !normal_or_zero(s.v[0].f[0]) + !normal_or_zero(s.v[0].f[1]);
             for (k = 0; k < 32u; k++)
                 bad += !normal_or_zero(s.up_z[k]);
             for (k = 0; k < 48u; k++)
@@ -348,7 +348,8 @@ static void test_poly(void)
     CHECK(pk < 1.5f, "unison level %g", pk);
     splfm_all_off(&s);
     render_peak(600, &dlr);              /* the side rings out to nothing, then fx sees none */
-    CHECK(s.is1 == 0 && s.is2 == 0, "the side filter did not settle");
+    for (i = 0; i < SPLFM_MAX_VOICES; i++)
+        CHECK(s.v[i].fs[0] == 0 && s.v[i].fs[1] == 0, "voice %u: the side filter did not settle", i);
 
     fresh();
     splfm_set(&s, SPLFM_VOICES, 1.0f);
@@ -529,6 +530,91 @@ static void test_bank(void)
     splfm_table_build(wt, pool.scratch, 0);   /* (the others' tables back) */
 }
 
+/* the multimode filter, on white noise (the carrier silent): each type's response by its bands; LP24 steeper than
+ * LP12; drive bounded; key tracking keeps a saw's brightness from note to note */
+static double band_sum(const float *x, uint32_t n, double f0, double f1)
+{
+    double e = 0, f;
+    for (f = f0; f <= f1; f += (f1 - f0) / 15.0)
+        e += band(x, n, f);
+    return e / 16.0;
+}
+static void filter_noise(uint32_t type, float *x)
+{
+    fresh();
+    splfm_set(&s, SPLFM_LEVEL, 0.0f);
+    splfm_set(&s, SPLFM_SUSTAIN, 1.0f);
+    splfm_set(&s, SPLFM_NOISE_LEVEL, 1.0f);
+    splfm_set(&s, SPLFM_NOISE_COLOR, 0.0f);
+    splfm_set(&s, SPLFM_CUTOFF, 1000.0f);
+    splfm_set(&s, SPLFM_RES, 0.3f);
+    splfm_set(&s, SPLFM_FILTER_TYPE, (float)type);
+    splfm_note_on(&s, 60, 1.0f);
+    render_mono(x, 8192);
+    render_mono(x, 8192);
+}
+static void test_filter(void)
+{
+    static float x[8192];
+    double lo, mi, hi, hi12, hi24;
+    uint32_t t, i;
+    for (t = 0; t <= 4u; t++) {
+        filter_noise(t, x);
+        lo = band_sum(x, 8192, 150, 300);
+        mi = band_sum(x, 8192, 900, 1100);
+        hi = band_sum(x, 8192, 6000, 9000);
+        for (i = 0; i < 8192u; i++)
+            CHECK(is_finite(x[i]) && fabsf(x[i]) < 2.0f, "filter %u: sample %u is %g", t, i, x[i]);
+        switch (t) {
+        case 0: case 1:
+            CHECK(lo > 8 * hi, "LP%s: lows %g, highs %g", t ? "24" : "12", lo, hi);
+            if (t == 0) hi12 = hi / lo; else hi24 = hi / lo;
+            break;
+        case 2: CHECK(mi > 2 * lo && mi > 2 * hi, "BP: lows %g, middle %g, highs %g", lo, mi, hi); break;
+        case 3: CHECK(hi > 8 * lo, "HP: lows %g, highs %g", lo, hi); break;
+        case 4: CHECK(mi < 0.5 * lo && mi < 0.5 * hi, "NOTCH: lows %g, middle %g, highs %g", lo, mi, hi); break;
+        }
+    }
+    CHECK(hi24 < 0.5 * hi12, "LP24 is not steeper than LP12 (%g vs %g)", hi24, hi12);
+
+    /* drive: bounded, and it changes the sound */
+    {
+        double d = 0;
+        static float y[8192];
+        filter_noise(0, x);
+        splfm_set(&s, SPLFM_FILTER_DRIVE, 1.0f);
+        render_mono(y, 8192);
+        for (i = 0; i < 8192u; i++) {
+            CHECK(is_finite(y[i]) && fabsf(y[i]) < 2.0f, "drive: sample %u is %g", i, y[i]);
+            d += fabs((double)y[i] - (double)x[i]);
+        }
+        CHECK(d > 1.0, "drive changes nothing");
+    }
+
+    /* key tracking: a saw's 6th harmonic against its fundamental, C3 and C5, cutoff 1 kHz */
+    {
+        double r[2][2];
+        uint32_t trk, nn;
+        for (trk = 0; trk < 2u; trk++)
+            for (nn = 0; nn < 2u; nn++) {
+                double f0 = 440.0 * pow(2.0, ((nn ? 72 : 48) - 69 - 12) / 12.0);   /* (Init's octave -1) */
+                fresh();
+                splfm_set(&s, SPLFM_WT_POS, 1.0f);
+                splfm_set(&s, SPLFM_FM_AMOUNT, 0.0f);
+                splfm_set(&s, SPLFM_SUSTAIN, 1.0f);
+                splfm_set(&s, SPLFM_CUTOFF, 1000.0f);
+                splfm_set(&s, SPLFM_RES, 0.0f);
+                splfm_set(&s, SPLFM_KEY_TRACK, trk ? 1.0f : 0.0f);
+                splfm_note_on(&s, nn ? 72 : 48, 1.0f);
+                render_mono(x, 8192);
+                render_mono(x, 8192);
+                r[trk][nn] = band(x, 8192, f0 * 6) / band(x, 8192, f0);
+            }
+        CHECK(r[0][1] < 0.5 * r[0][0], "no tracking: the high note is not darker (%g vs %g)", r[0][1], r[0][0]);
+        CHECK(r[1][1] > 0.5 * r[1][0] && r[1][1] < 2 * r[1][0], "tracking: brightness %g vs %g", r[1][1], r[1][0]);
+    }
+}
+
 int main(void)
 {
     splfm_tables(wt, pool.scratch);
@@ -544,6 +630,7 @@ int main(void)
     test_poly();
     test_sub_noise();
     test_bank();
+    test_filter();
     printf("core: %d/%d checks passed\n", checks - fails, checks);
     return fails ? 1 : 0;
 }

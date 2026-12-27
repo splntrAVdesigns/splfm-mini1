@@ -320,6 +320,7 @@ const splfm_param_t SPLFM_PARAMS[SPLFM_NPARAM] = {
     {"subLevel", 0, 1, 0, 0},         {"subOct", -2, -1, -1, 1},     {"subShape", 0, 1, 0, 1},
     {"noiseLevel", 0, 1, 0, 0},       {"noiseColor", 0, 1, 0.3f, 0}, {"noiseTrack", 0, 1, 0, 0},
     {"table", 0, SPLFM_NTABLES - 1, 0, 1}, {"warp", 0, 3, 0, 1},      {"warpAmt", 0, 1, 0, 0},
+    {"filterType", 0, 4, 0, 1},       {"filterDrive", 0, 1, 0, 0},   {"keyTrack", 0, 1, 0, 0},
 };
 
 /* the fx targets from the fx parameters (engine.ts set()) */
@@ -630,6 +631,11 @@ typedef struct {
     real sub, sub_mul, noise, n_color, n_track, mode_g;   /* the sub's level and pitch ratio; the noise's level, colour, tracking */
     int32_t sub_sq;
     int32_t warp;                        /* 0 off, 1 sync, 2/3 bend */
+    int32_t ftype;                       /* the filter: SPLFM_FILTER_TYPE */
+    real fc, kk, a1, a2, a3;             /* its cutoff (before key tracking), damping and the span's coefficients */
+    real b1, b2, b3;                     /* LP24's first stage (no resonance: k = sqrt 2) */
+    real fdrive, fdg, fdm, ktrack;       /* drive: its amount, gain and make-up; key tracking */
+    int need_side;                       /* a voice writes the side this span */
     real wk;                             /* sync: the ratio; bend: the curve */
 } span_t;
 
@@ -742,8 +748,66 @@ static real subn_sample(const splfm_t *s, splfm_voice_t *v, const span_t *c, con
 }
 
 /* one voice into mid (and side), += (or = for the first) */
+static void filter_coefs(real g, real k, real *a1, real *a2, real *a3)
+{
+    *a1 = 1 / (1 + g * (g + k));
+    *a2 = g * *a1;
+    *a3 = g * *a2;
+}
+
+/* drive into the filter: a soft clip (x (27 + x^2) / (27 + 9 x^2), tanh-like to |x| 3, then 1) */
+static real sat(real x)
+{
+    if (x > 3)
+        return 1;
+    if (x < -3)
+        return -1;
+    return x * (27 + x * x) / (27 + 9 * x * x);
+}
+
+/* the voice's filter on n samples in place, its two stages' states st[0..3]: 1 if they went non-finite */
+static int vfilter(float *x, uint32_t n, real *st, const span_t *c, real a1, real a2, real a3)
+{
+    uint32_t i;
+    real kk = c->kk;
+    for (i = 0; i < n; i++) {
+        real in = x[i], v3, v1, v2, y;
+        if (c->fdrive > 0)
+            in = sat(in * c->fdg) * c->fdm;
+        if (c->ftype == 1) {             /* LP24: a plain stage, then the resonant one */
+            real w3 = in - st[3], w1 = c->b1 * st[2] + c->b2 * w3, w2 = st[3] + c->b2 * st[2] + c->b3 * w3;
+            st[2] = 2 * w1 - st[2];
+            st[3] = 2 * w2 - st[3];
+            FLUSH(st[2]);
+            FLUSH(st[3]);
+            in = w2;
+        }
+        v3 = in - st[1];
+        v1 = a1 * st[0] + a2 * v3;
+        v2 = st[1] + a2 * st[0] + a3 * v3;
+        st[0] = 2 * v1 - st[0];
+        st[1] = 2 * v2 - st[1];
+        FLUSH(st[0]);
+        FLUSH(st[1]);
+        switch (c->ftype) {
+        case 2: y = kk * v1; break;                  /* BP, its peak at 1 */
+        case 3: y = in - kk * v1 - v2; break;        /* HP */
+        case 4: y = in - kk * v1; break;             /* NOTCH */
+        default: y = v2; break;                      /* LP12 (the website's), LP24 */
+        }
+        x[i] = (float)y;
+    }
+    if (bad(st[0]) || bad(st[1]) || bad(st[2]) || bad(st[3])) {
+        st[0] = st[1] = st[2] = st[3] = 0;
+        return 1;
+    }
+    return 0;
+}
+
 static void voice_one(splfm_t *s, splfm_voice_t *v, const span_t *c, float *mid, float *side, uint32_t n, int first)
 {
+    float vm[SPLFM_BLOCK], vs[SPLFM_BLOCK];
+    real a1 = c->a1, a2 = c->a2, a3 = c->a3;
     const real sr = s->sr;
     const float *p = s->p;
     uint32_t i;
@@ -829,10 +893,28 @@ static void voice_one(splfm_t *s, splfm_voice_t *v, const span_t *c, float *mid,
         }
         if (sn.on)
             acc += subn_sample(s, v, c, &sn) * v->env;
-        mid[i] = first ? (float)acc : mid[i] + (float)acc;
+        vm[i] = (float)acc;
         if (c->side)
-            side[i] += (float)sd;
+            vs[i] = (float)sd;
         ph_step(&v->mod_phase, mod_inc);
+    }
+    if (c->ktrack > 0) {                 /* the cutoff follows the note (C4 the centre) */
+        real fc = c->fc * R_EXP2(c->ktrack * R_LOG2F(f / K(261.63)));
+        fc = fc < 30 ? 30 : fc > sr * K(0.45) ? sr * K(0.45) : fc;
+        filter_coefs(R_TAN(R_PI * fc / sr), c->kk, &a1, &a2, &a3);
+    }
+    if (vfilter(vm, n, v->f, c, a1, a2, a3))
+        for (i = 0; i < n; i++)
+            vm[i] = 0;
+    for (i = 0; i < n; i++)
+        mid[i] = first ? vm[i] : mid[i] + vm[i];
+    if (c->need_side && (c->side || v->fs[0] != 0 || v->fs[1] != 0 || v->fs[2] != 0 || v->fs[3] != 0)) {
+        if (!c->side)                    /* (the spread stopped: its filter rings out) */
+            for (i = 0; i < n; i++)
+                vs[i] = 0;
+        if (!vfilter(vs, n, v->fs, c, a1, a2, a3))
+            for (i = 0; i < n; i++)
+                side[i] += vs[i];
     }
     if (bad(v->noise_lp))
         v->noise_lp = 0;
@@ -842,38 +924,27 @@ static void voice_one(splfm_t *s, splfm_voice_t *v, const span_t *c, float *mid,
     }
 }
 
-/* the low-pass SVF (TPT, Zavalishin), in place */
-static int svf(float *x, uint32_t n, real *ic1, real *ic2, real a1, real a2, real a3)
-{
-    uint32_t i;
-    for (i = 0; i < n; i++) {
-        real v3 = x[i] - *ic2, v1 = a1 * *ic1 + a2 * v3, v2 = *ic2 + a2 * *ic1 + a3 * v3;
-        *ic1 = 2 * v1 - *ic1;
-        *ic2 = 2 * v2 - *ic2;
-        FLUSH(*ic1);
-        FLUSH(*ic2);
-        x[i] = (float)v2;
-    }
-    if (bad(*ic1) || bad(*ic2)) {
-        *ic1 = *ic2 = 0;
-        return 1;
-    }
-    return 0;
-}
-
 void splfm_voice_render(splfm_t *s, float *out, uint32_t n)   /* render(): one span */
 {
     const real sr = s->sr;
     const float *p = s->p;
     uint32_t i, k;
     int32_t dest, shape, ri, first = 1;
-    real lfo_now, fc, g, kk, a1, a2, a3, wt;
+    real lfo_now, fc, wt;
     pinc_t lfo_inc;
     span_t c;
     float *side;
-    int broken = 0;
     if (!n)
         return;
+    if (n > SPLFM_BLOCK) {               /* (the voices' buffers hold a block: longer spans in pieces) */
+        while (n) {
+            uint32_t m = n < SPLFM_BLOCK ? n : SPLFM_BLOCK;
+            splfm_voice_render(s, out, m);
+            out += m;
+            n -= m;
+        }
+        return;
+    }
     if (s->side_pos + n > SPLFM_BLOCK)   /* (more than a block between splfm_voice_begin calls: no side) */
         s->side_pos = 0, s->side_on = 0;
     side = s->side + s->side_pos;
@@ -912,11 +983,18 @@ void splfm_voice_render(splfm_t *s, float *out, uint32_t n)   /* render(): one s
     /* the filter's coefficients, once a span */
     fc = s->s_cutoff * (dest == 3 ? R_EXP2(lfo_now * K(2.5)) : 1);
     fc = fc < 30 ? 30 : fc > sr * K(0.45) ? sr * K(0.45) : fc;
-    g = R_TAN(R_PI * fc / sr);
-    kk = 2 - K(1.9) * s->s_res;
-    a1 = 1 / (1 + g * (g + kk));
-    a2 = g * a1;
-    a3 = g * a2;
+    c.fc = fc;
+    c.kk = 2 - K(1.9) * s->s_res;
+    filter_coefs(R_TAN(R_PI * fc / sr), c.kk, &c.a1, &c.a2, &c.a3);
+    c.ftype = iround(p[SPLFM_FILTER_TYPE]);
+    if (c.ftype < 0 || c.ftype > 4)
+        c.ftype = 0;
+    if (c.ftype == 1)
+        filter_coefs(R_TAN(R_PI * fc / sr), K(1.41421356), &c.b1, &c.b2, &c.b3);
+    c.fdrive = p[SPLFM_FILTER_DRIVE];
+    c.fdg = 1 + c.fdrive * 7;            /* up to 18 dB into the clip */
+    c.fdm = R_SQRT(R_SQRT(c.fdg)) / c.fdg;   /* back out, all but 4.5 dB of it: the drive is heard, not a jump */
+    c.ktrack = p[SPLFM_KEY_TRACK];
 
     wt = s->s_wt + (dest == 0 ? lfo_now * K(0.5) : 0);
     wt = (wt < 0 ? 0 : wt > 1 ? 1 : wt) * (real)(FRAMES - 1u);
@@ -944,7 +1022,12 @@ void splfm_voice_render(splfm_t *s, float *out, uint32_t n)   /* render(): one s
     c.wk = c.warp == 1 ? 1 + (real)p[SPLFM_WARP_AMT] * 7          /* sync: the carrier restarts up to 8x a cycle */
          : c.warp == 2 ? 1 + (real)p[SPLFM_WARP_AMT] * 7          /* bend+: the cycle's start stretched */
          : 1 / (1 + (real)p[SPLFM_WARP_AMT] * 7);                 /* bend-: its end */
-    if (c.side)
+    c.need_side = c.side;                /* (or a voice's side filter still ringing) */
+    for (k = 0; k < SPLFM_MAX_VOICES && !c.need_side; k++) {
+        const real *fs = s->v[k].fs;
+        c.need_side = fs[0] != 0 || fs[1] != 0 || fs[2] != 0 || fs[3] != 0;
+    }
+    if (c.need_side)
         for (i = 0; i < n; i++)
             side[i] = 0;
 
@@ -977,20 +1060,12 @@ void splfm_voice_render(splfm_t *s, float *out, uint32_t n)   /* render(): one s
             s->tfade = g;
         }
     }
-    broken |= svf(out, n, &s->ic1, &s->ic2, a1, a2, a3);
-
-    /* the side (the copies' stereo spread), through its own filter, rung out when the spread stops */
-    if (c.side || s->is1 != 0 || s->is2 != 0) {
-        if (!c.side)
-            for (i = 0; i < n; i++)
-                side[i] = 0;
+    /* the side (the copies' stereo spread, filtered with each voice) */
+    if (c.need_side) {
         if (!s->side_on)                 /* the block's earlier spans had none */
             for (i = 0; i < s->side_pos; i++)
                 s->side[i] = 0;
         s->side_on = 1;
-        if (svf(side, n, &s->is1, &s->is2, a1, a2, a3))
-            for (i = 0; i < n; i++)
-                side[i] = 0;
     } else if (s->side_on) {
         for (i = 0; i < n; i++)
             side[i] = 0;
@@ -1000,9 +1075,6 @@ void splfm_voice_render(splfm_t *s, float *out, uint32_t n)   /* render(): one s
     for (i = 0; i < n; i++)              /* the LFO, a sample at a time (a new cycle: a new S&H value) */
         if (ph_step(&s->lfo_phase, lfo_inc))
             s->sh = rnd(s) * 2 - 1;
-    if (broken)
-        for (i = 0; i < n; i++)
-            out[i] = 0;
 }
 
 /* ---------------------------------------------------------------------- fx --- */

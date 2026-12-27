@@ -9,7 +9,7 @@
 static int32_t iround(float v) { return (int32_t)(v < 0.0f ? v - 0.5f : v + 0.5f); }
 
 /* ------------------------------------------------------------------ pages --- */
-enum { PG_PLAY, PG_OSC, PG_FM, PG_ENV, PG_LFO, PG_FX, PG_VOICE, PG_SUB, PG_N };
+enum { PG_PLAY, PG_OSC, PG_FM, PG_ENV, PG_LFO, PG_FX, PG_VOICE, PG_SUB, PG_FILTER, PG_N };
 typedef struct {
     const char *tab, *title;
     int8_t knob[4];                      /* K1-K4: SPLFM_* ids, -1 free */
@@ -24,17 +24,18 @@ static const page_t PAGES[PG_N] = {
     {"FX", "FILTER  DRIVE  DELAY", {SPLFM_CUTOFF, SPLFM_RES, SPLFM_DRIVE, SPLFM_MIX}, {SPLFM_DELAY_TIME, SPLFM_FEEDBACK}},
     {"VOICE", "VOICES  UNISON", {SPLFM_UNISON, SPLFM_DETUNE, SPLFM_SPREAD, SPLFM_WARP_AMT}, {SPLFM_VOICES, SPLFM_OCTAVE}},
     {"SUB", "SUB OSC  NOISE", {SPLFM_SUB_LEVEL, SPLFM_NOISE_LEVEL, SPLFM_NOISE_COLOR, SPLFM_NOISE_TRACK}, {SPLFM_SUB_OCT, SPLFM_SUB_SHAPE}},
+    {"FILTER", "FILTER", {SPLFM_CUTOFF, SPLFM_RES, SPLFM_FILTER_DRIVE, SPLFM_KEY_TRACK}, {SPLFM_FILTER_TYPE, -1}},
 };
 /* the button that opens each page (pressed again, or HOME: the Play view). VOICE and SUB are OSC's second and
  * third pages: EDIT goes OSC -> VOICE -> SUB -> the Play view */
-static const uint8_t PAGE_BTN[PG_N] = {B_HOME, B_EDIT, B_SEL, B_ENV, B_LFO, B_FX, 0xFFu, 0xFFu};
+static const uint8_t PAGE_BTN[PG_N] = {B_HOME, B_EDIT, B_SEL, B_ENV, B_LFO, B_FX, 0xFFu, 0xFFu, 0xFFu};   /* (FILTER: FX's second) */
 
 /* the parameters as the Lab names and shows them (params.ts) */
 static const char *const P_LABEL[SPLFM_NPARAM] = {
     "WT POS", "SEMI", "FINE", "LEVEL", "OCT", "RETRIG", "RATIO", "AMOUNT", "FEEDBK", "OP ENV",
     "ATTACK", "DECAY", "SUSTAIN", "RELEASE", "RATE", "AMOUNT", "DEST", "SHAPE",
     "CUTOFF", "RES", "DRIVE", "DLY MIX", "TIME", "FEEDBK", "MODE", "UNISON", "DETUNE", "SPREAD",
-    "SUB", "OCT", "WAVE", "NOISE", "COLOR", "KEY TRK", "TABLE", "WARP", "WARP"};
+    "SUB", "OCT", "WAVE", "NOISE", "COLOR", "KEY TRK", "TABLE", "WARP", "WARP", "TYPE", "DRIVE", "KEY TRK"};
 static uint32_t p_exp(uint32_t id)       /* knob travel is logarithmic (times, frequencies) */
 {
     return id == SPLFM_ATTACK || id == SPLFM_DECAY || id == SPLFM_RELEASE || id == SPLFM_LFO_RATE || id == SPLFM_CUTOFF;
@@ -177,6 +178,11 @@ static void p_text(uint32_t id, float v, char *b)   /* params.ts fmt(), in the F
     case SPLFM_WARP: {
         static const char *const W[4] = {"OFF", "SYNC", "BEND+", "BEND-"};
         text_cat(b, W[clamp(r, 0, 3)]);
+        return;
+    }
+    case SPLFM_FILTER_TYPE: {
+        static const char *const T[5] = {"LP 12", "LP 24", "BP", "HP", "NOTCH"};
+        text_cat(b, T[clamp(r, 0, 4)]);
         return;
     }
     case SPLFM_SUB_OCT: text_cat(b, r <= -2 ? "-2 OCT" : "-1 OCT"); return;
@@ -410,8 +416,9 @@ static void draw_header(uint32_t now)
         uint32_t i;
         int32_t x = 6;
         for (i = PG_OSC; i < PG_VOICE; i++) {   /* (VOICE and SUB take OSC's tab: all three are EDIT's) */
-            int edit = pg.page == PG_VOICE || pg.page == PG_SUB, on = i == pg.page || (i == PG_OSC && edit);
-            const char *tab = i == PG_OSC && edit ? PAGES[pg.page].tab : PAGES[i].tab;
+            int edit = pg.page == PG_VOICE || pg.page == PG_SUB, fx2 = pg.page == PG_FILTER;
+            int on = i == pg.page || (i == PG_OSC && edit) || (i == PG_FX && fx2);
+            const char *tab = (i == PG_OSC && edit) || (i == PG_FX && fx2) ? PAGES[pg.page].tab : PAGES[i].tab;
             int32_t w = text_w(&FONT_XS, tab) + 8;
             if (on)
                 cv_rect(x, 3, w, 14, C_CYAN);
@@ -419,6 +426,8 @@ static void draw_header(uint32_t now)
             x += w + 1;
         }
         preset_tag(t);
+        if (232 - text_w(&FONT_XS, t) < x + 6)   /* (a long tab: the preset's number alone, "09") */
+            t[2] = 0;
         cv_text(232 - text_w(&FONT_XS, t), 2, &FONT_XS, t, C_LBL);
     }
     cv_blit(0, 0);
@@ -652,6 +661,53 @@ static void disp_sub(void)
     cv_text(DX + 6, DY + 62, &FONT_XS, "NOISE", C_LBL);
 }
 
+/* FILTER: the response of the type picked, 30 Hz .. 18 kHz, its cutoff marked; key tracking as a fan of cutoffs */
+static float filt_mag(int32_t type, float w, float k)   /* the SVF's magnitude at w = f / fc */
+{
+    float w2 = w * w, d = fm_sqrtf((1.0f - w2) * (1.0f - w2) + w2 * k * k);
+    switch (type) {
+    case 1: {
+        float d2 = fm_sqrtf((1.0f - w2) * (1.0f - w2) + w2 * 2.0f);
+        return 1.0f / (d * d2);
+    }
+    case 2: return k * w / d;
+    case 3: return w2 / d;
+    case 4: return fm_fabsf(1.0f - w2) / d;
+    default: return 1.0f / d;
+    }
+}
+static void disp_filter(void)
+{
+    static int16_t ys[200];
+    int32_t type = clamp(iround(pg.p[SPLFM_FILTER_TYPE]), 0, 4), i, j;
+    float fc = pg.p[SPLFM_CUTOFF], k = 2.0f - 1.9f * pg.p[SPLFM_RES], trk = pg.p[SPLFM_KEY_TRACK];
+    for (j = -1; j <= 1; j += 2)         /* key tracking: where the cutoff goes an octave either way */
+        if (trk > 0.01f) {
+            float f2 = fc * fm_exp2f((float)j * trk), x = fm_log2f(f2 / 30.0f) / fm_log2f(600.0f) * 199.0f;
+            int32_t xi = DX + 12 + clamp((int32_t)x, 0, 199), y;
+            for (y = DY + 20; y < DY + 94; y += 4)
+                cv_pset(xi, y, C_TRACK);
+        }
+    {                                    /* the cutoff */
+        float x = fm_log2f(fc / 30.0f) / fm_log2f(600.0f) * 199.0f;
+        int32_t xi = DX + 12 + clamp((int32_t)x, 0, 199), y;
+        for (y = DY + 20; y < DY + 94; y += 2)
+            cv_pset(xi, y, C_BACK);
+    }
+    for (i = 0; i < 200; i++) {
+        float f = 30.0f * fm_powf(600.0f, (float)i / 199.0f), m = filt_mag(type, f / fc, k);
+        ys[i] = (int16_t)clamp(DY + 50 - (int32_t)(20.0f * fm_log2f(m + 1e-6f) * 0.30103f * 1.2f), DY + 20, DY + 94);
+    }
+    ui_wave(ys, 200, DX + 12, 12, DY + 94);
+    if (pg.p[SPLFM_FILTER_DRIVE] > 0.01f) {   /* drive: a mark, brighter as it goes */
+        char t[12];
+        t[0] = 0;
+        text_cat(t, "DRIVE");
+        cv_text(DX + VW - 8 - text_w(&FONT_XS, t), DY + 79, &FONT_XS, t,
+                scale565(C_CYAN, 80u + (uint32_t)(pg.p[SPLFM_FILTER_DRIVE] * 175.0f)));
+    }
+}
+
 static int on_page(uint32_t pgi, int32_t id)   /* the parameter is one of the page's knobs or switches */
 {
     uint32_t j;
@@ -677,6 +733,7 @@ static void draw_display(uint32_t now)
     case PG_FX: disp_fx(); break;
     case PG_VOICE: disp_voice(); break;
     case PG_SUB: disp_sub(); break;
+    case PG_FILTER: disp_filter(); break;
     }
     cv_rect(DX + 1, DY + 1, VW - 2, 15, C_BOX);   /* the title bar, over the picture */
     if (pg.page == PG_OSC) {             /* WAVETABLE and the table's name */
@@ -1088,6 +1145,10 @@ static int ui_button(uint32_t k)        /* 1: it was a page's or the Play view's
             else if (i == PG_OSC && pg.page == PG_VOICE)
                 pg.page = pg.last_page = PG_SUB;
             else if (i == PG_OSC && pg.page == PG_SUB)
+                pg.page = PG_PLAY;
+            else if (i == PG_FX && pg.page == PG_FX)   /* FX again: its second page, FILTER */
+                pg.page = pg.last_page = PG_FILTER;
+            else if (i == PG_FX && pg.page == PG_FILTER)
                 pg.page = PG_PLAY;
             else if (i == PG_PLAY)
                 pg.page = pg.page == PG_PLAY ? pg.last_page : PG_PLAY;
