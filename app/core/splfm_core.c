@@ -512,7 +512,9 @@ static void subn_begin(const splfm_t *s, const splfm_voice_t *v, const span_t *c
     q->sinc = PINC(f * c->sub_mul / sr);
     q->dt = f * c->sub_mul / sr;
     q->sub_g = c->sub * c->mode_g * v->vel * K(0.55) * K(0.8);   /* (their own levels: not the carrier's LEVEL) */
-    q->n_g = c->noise * c->mode_g * v->vel * K(0.55) * K(0.5);
+    /* the noise's knob squared (its low half subtle: 25 % is -24 dB), and full at -6 dB from the first try's: noise
+     * through the drive is louder than its level (the drive lifts what is quiet) */
+    q->n_g = c->noise * c->noise * c->mode_g * v->vel * K(0.55) * K(0.25);
     q->a = 0;
     q->comp = 1;
     if (c->noise > 0) {                  /* the noise's low-pass: 18 kHz (white) down to 200 Hz, and towards the note */
