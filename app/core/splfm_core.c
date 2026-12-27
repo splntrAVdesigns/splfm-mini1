@@ -141,6 +141,8 @@ const splfm_param_t SPLFM_PARAMS[SPLFM_NPARAM] = {
     {"lfoAmount", 0, 1, 0.2f, 0},     {"lfoDest", 0, 3, 0, 1},       {"lfoShape", 0, 3, 0, 1},
     {"cutoff", 40, 18000, 4200, 0},   {"res", 0, 1, 0.2f, 0},        {"drive", 0, 1, 0.2f, 0},
     {"mix", 0, 1, 0.25f, 0},          {"delayTime", 0, 3, 2, 1},     {"feedback", 0, 3, 1, 1},
+    {"voices", 0, 2, 0, 1},           {"unison", 1, 7, 1, 1},        {"detune", 0, 1, 0.3f, 0},
+    {"spread", 0, 1, 0.6f, 0},
 };
 
 /* the fx targets from the fx parameters (engine.ts set()) */
@@ -166,15 +168,29 @@ static void drive_curve(splfm_t *s)      /* driveCurve(): tanh(k x) / tanh(k), k
     }
 }
 
+static void release_all(splfm_t *s)
+{
+    uint32_t i;
+    for (i = 0; i < SPLFM_MAX_VOICES; i++) {
+        s->v[i].gate = 0;
+        if (s->v[i].stage != 0)
+            s->v[i].stage = 3;
+    }
+}
+
 void splfm_set(splfm_t *s, uint32_t id, float v)
 {
     const splfm_param_t *d;
+    float old;
     if (id >= SPLFM_NPARAM || bad(v))
         return;
     d = &SPLFM_PARAMS[id];
+    old = s->p[id];
     s->p[id] = clampf(v, d->min, d->max);
     if (id == SPLFM_DRIVE)
         drive_curve(s);
+    if (id == SPLFM_VOICES && iround(s->p[id]) != iround(old))   /* another voice mode: what sounds lets go */
+        release_all(s);
 }
 
 void splfm_patch(splfm_t *s, const float v[SPLFM_NPARAM])
@@ -212,9 +228,14 @@ void splfm_init(splfm_t *s, float sr, const splfm_wt_t *wt, int16_t *dl, int16_t
         s->p[i] = SPLFM_PARAMS[i].def;
     smooth_snap(s);
     s->note = 60;
-    s->vel = 1;
-    s->freq = 261.6f;
+    for (i = 0; i < SPLFM_MAX_VOICES; i++) {
+        s->v[i].note = 60;
+        s->v[i].vel = 1;
+        s->v[i].freq = 261.6f;
+    }
     s->rng = 0x2545F491u;
+    s->urng = 0x9E3779B9u;
+    s->uni_cap = 4u;
     s->dl = dl;
     s->dr = dr;
     s->dlen = SPLFM_DELAY_LEN(sr);
@@ -232,16 +253,40 @@ void splfm_init(splfm_t *s, float sr, const splfm_wt_t *wt, int16_t *dl, int16_t
 }
 
 /* ------------------------------------------------------------------- notes --- */
-static void trigger(splfm_t *s, int32_t n, float vel, int retrigger)
+static int32_t mode_of(const splfm_t *s) { return iround(s->p[SPLFM_VOICES]); }   /* 0 MONO, 1 POLY, 2 ECO */
+static uint32_t voices_of(int32_t mode) { return mode == 2 ? 8u : mode == 1 ? 4u : 1u; }
+static int idle(const splfm_voice_t *v) { return v->stage == 0 && v->env < K(1e-5); }
+
+static uint32_t urand(splfm_t *s)        /* the unison copies' start phases (not the S&H's numbers) */
 {
+    uint32_t x = s->urng;
+    x ^= x << 13;
+    x ^= x >> 17;
+    x ^= x << 5;
+    s->urng = x;
+    return x;
+}
+
+static void trigger(splfm_t *s, splfm_voice_t *v, int32_t n, float vel, int retrigger)
+{
+    v->note = n;
+    v->vel = vel;
     s->note = n;
-    s->vel = vel;
+    s->last = (uint32_t)(v - s->v);
     if (retrigger) {
-        s->stage = 1;                    /* attack rises from the current level: no click */
-        s->mod_env = 1;
-        if (s->env < K(0.0001)) {
-            s->phase = 0;
-            s->mod_phase = 0;
+        v->stage = 1;                    /* attack rises from the current level: no click */
+        v->mod_env = 1;
+        if (v->env < K(0.0001)) {
+            uint32_t u;
+            v->phase[0] = 0;             /* the centre copy from 0, as the website's voice; the others anywhere
+                                          * (copies in step would start as one loud wave, then beat apart) */
+            for (u = 1; u < SPLFM_MAX_UNISON; u++)
+#ifdef SPLFM_REF
+                v->phase[u] = (double)(urand(s) >> 8) * (1.0 / 16777216.0);
+#else
+                v->phase[u] = urand(s);
+#endif
+            v->mod_phase = 0;
         }
     }
 }
@@ -258,35 +303,94 @@ static void held_remove(splfm_t *s, int32_t n)
         }
 }
 
+/* POLY and ECO: the note's own voice again, else a free one, else the quietest letting go, else the oldest held */
+static splfm_voice_t *voice_for(splfm_t *s, int32_t note, uint32_t nv)
+{
+    splfm_voice_t *best = 0;
+    uint32_t i;
+    for (i = 0; i < nv; i++)
+        if (s->v[i].gate && s->v[i].note == note)
+            return &s->v[i];
+    for (i = 0; i < nv; i++)
+        if (idle(&s->v[i]) && (!best || s->v[i].age < best->age))
+            best = &s->v[i];
+    if (best)
+        return best;
+    for (i = 0; i < nv; i++)
+        if (s->v[i].stage == 3 && (!best || s->v[i].env < best->env))
+            best = &s->v[i];
+    if (best)
+        return best;
+    for (i = 0; i < nv; i++)
+        if (!best || s->v[i].age < best->age)
+            best = &s->v[i];
+    return best;
+}
+
 void splfm_note_on(splfm_t *s, int32_t note, float vel)
 {
+    int32_t mode = mode_of(s);
     held_remove(s, note);
     if (s->nheld == SPLFM_MAX_HELD)      /* full: the oldest goes */
         held_remove(s, s->held[0]);
     s->held[s->nheld++] = note;
     vel = bad(vel) ? 1.0f : clampf(vel, 0, 1);
-    trigger(s, note, vel, s->stage == 0 || s->stage == 3 || s->p[SPLFM_RETRIG] >= 0.5f);
+    if (mode == 0) {
+        splfm_voice_t *v = &s->v[0];
+        trigger(s, v, note, vel, v->stage == 0 || v->stage == 3 || s->p[SPLFM_RETRIG] >= 0.5f);
+        v->gate = 1;
+        v->age = ++s->clock;
+    } else {
+        splfm_voice_t *v = voice_for(s, note, voices_of(mode));
+        if (v->env < K(0.0001))          /* a fresh voice starts on its pitch (MONO glides there, as the website) */
+            v->freq = 440 * R_EXP2(((real)(note - 69) + (real)s->p[SPLFM_SEMI] + (real)s->p[SPLFM_OCTAVE] * 12 +
+                                    s->s_fine / 100 + (real)s->bend) / 12);
+        trigger(s, v, note, vel, 1);
+        v->gate = 1;
+        v->age = ++s->clock;
+    }
 }
 
 void splfm_note_off(splfm_t *s, int32_t note)
 {
     held_remove(s, note);
-    if (s->nheld == 0) {
-        if (s->stage != 0)
-            s->stage = 3;
-    } else if (note == s->note) {
-        trigger(s, s->held[s->nheld - 1u], s->vel, 0);   /* back to the note held before: legato */
+    if (mode_of(s) == 0) {
+        splfm_voice_t *v = &s->v[0];
+        if (s->nheld == 0) {
+            v->gate = 0;
+            if (v->stage != 0)
+                v->stage = 3;
+        } else if (note == v->note) {
+            trigger(s, v, s->held[s->nheld - 1u], v->vel, 0);   /* back to the note held before: legato */
+        }
+    } else {
+        uint32_t i;
+        for (i = 0; i < SPLFM_MAX_VOICES; i++)
+            if (s->v[i].gate && s->v[i].note == note) {
+                s->v[i].gate = 0;
+                if (s->v[i].stage != 0)
+                    s->v[i].stage = 3;
+            }
     }
 }
 
 void splfm_all_off(splfm_t *s)
 {
     s->nheld = 0;
-    if (s->stage != 0)
-        s->stage = 3;
+    release_all(s);
 }
 
 void splfm_bend(splfm_t *s, float st) { s->bend = bad(st) ? 0.0f : st; }
+
+float splfm_freq(const splfm_t *s) { return (float)s->v[s->last < SPLFM_MAX_VOICES ? s->last : 0u].freq; }
+
+uint32_t splfm_active(const splfm_t *s)
+{
+    uint32_t i, n = 0;
+    for (i = 0; i < SPLFM_MAX_VOICES; i++)
+        n += !idle(&s->v[i]);
+    return n;
+}
 
 /* ------------------------------------------------------------------- voice --- */
 static float rnd(splfm_t *s)             /* Math.random(): [0, 1), from xorshift32 */
@@ -322,25 +426,181 @@ void splfm_voice_begin(splfm_t *s)       /* process(): the smoothers, once a 128
     SMOOTH(s->s_lfoamt, s->p[SPLFM_LFO_AMOUNT]);
     SMOOTH(s->s_cutoff, s->p[SPLFM_CUTOFF]);
     SMOOTH(s->s_res, s->p[SPLFM_RES]);
+    s->side_pos = 0;
+    s->side_on = 0;
 }
 
 static real maxr(real a, real b) { return a > b ? a : b; }
+
+/* what a span shares across its voices */
+typedef struct {
+    real attack_inc, decay_coef, rel_coef, mod_decay_coef, sustain;
+    real lfo_pitch, ratio, ff, index, fb, gain, openv;
+    int32_t fi, nu;
+    real mul[SPLFM_MAX_UNISON], ug, pan[SPLFM_MAX_UNISON];   /* the copies' pitch ratios, level, place */
+    int side;
+} span_t;
+
+/* the unison copies: places t in [-1, 1], the centre first (copy 0 is the website's voice), then outwards */
+static void unison(splfm_t *s, span_t *c)
+{
+    static const float UG[SPLFM_MAX_UNISON + 1u] = {1, 1, 0.70710678f, 0.57735027f, 0.5f, 0.44721360f, 0.40824829f, 0.37796447f};
+    int32_t nu = iround(s->p[SPLFM_UNISON]), mode = mode_of(s), u;
+    real cents = (real)s->p[SPLFM_DETUNE] * 50, spread = (real)s->p[SPLFM_SPREAD];
+    nu = nu < 1 ? 1 : nu > (int32_t)SPLFM_MAX_UNISON ? (int32_t)SPLFM_MAX_UNISON : nu;
+    if (mode == 2)
+        nu = 1;
+    else if (mode == 1 && nu > (int32_t)s->uni_cap)
+        nu = s->uni_cap > 0u ? (int32_t)s->uni_cap : 1;
+    c->nu = nu;
+    c->ug = UG[nu];
+    for (u = 0; u < nu; u++) {
+        /* 0, then -1 / +1 for an even count; 0, +a, -a, +2a, ... for an odd one */
+        real t;
+        if (nu == 1)
+            t = 0;
+        else if (nu & 1) {
+            int32_t k = (u + 1) / 2;
+            t = (real)k / (real)((nu - 1) / 2) * ((u & 1) ? 1 : -1);
+        } else {
+            int32_t k = u / 2;           /* pairs at +-(2k+1)/(nu-1) */
+            t = (real)(2 * k + 1) / (real)(nu - 1) * ((u & 1) ? 1 : -1);
+        }
+        c->mul[u] = u == 0 && nu == 1 ? 1 : R_EXP2(t * cents / 1200);
+        c->pan[u] = t * spread;
+    }
+    c->side = nu > 1 && spread > 0;
+}
+
+/* one voice into mid (and side), += (or = for the first) */
+static void voice_one(splfm_t *s, splfm_voice_t *v, const span_t *c, float *mid, float *side, uint32_t n, int first)
+{
+    const real sr = s->sr;
+    const float *p = s->p;
+    uint32_t i;
+    int32_t mip, u;
+    real semis, target, f, gain;
+    pinc_t inc[SPLFM_MAX_UNISON], mod_inc;
+    const splfm_wt_t *tA, *tB;
+    semis = (real)(v->note - 69) + (real)p[SPLFM_SEMI] + (real)p[SPLFM_OCTAVE] * 12 + s->s_fine / 100 + (real)s->bend +
+            c->lfo_pitch;
+    target = 440 * R_EXP2(semis / 12);
+    v->freq += (target - v->freq) * K(0.5);
+    f = v->freq;
+    for (u = 0; u < c->nu; u++)
+        inc[u] = PINC(f * c->mul[u] / sr);
+    mod_inc = PINC(f * c->ratio / sr);
+    mip = f < 220 ? 0 : f < 900 ? 1 : 2;
+    tA = s->wt + ((uint32_t)mip * FRAMES + (uint32_t)c->fi) * STRIDE;
+    tB = tA + STRIDE;
+    gain = c->gain * v->vel * K(0.55) * WT_SCALE * c->ug;   /* (the int16 tables' scale folded in) */
+
+    for (i = 0; i < n; i++) {
+        real mod, idx, pm, acc = 0, sd = 0;
+        /* envelopes */
+        if (v->stage == 1) {
+            v->env += c->attack_inc;
+            if (v->env >= 1) {
+                v->env = 1;
+                v->stage = 2;
+            }
+        } else if (v->stage == 2) {
+            v->env = c->sustain + (v->env - c->sustain) * c->decay_coef;
+        } else if (v->stage == 3) {
+            v->env *= c->rel_coef;
+            if (v->env < K(1e-5)) {
+                v->env = 0;
+                v->stage = 0;
+            }
+        }
+        v->mod_env *= v->stage == 3 ? c->rel_coef : c->mod_decay_coef;
+        FLUSH(v->env);
+        FLUSH(v->mod_env);
+
+        /* the modulator: a sine with self-feedback (one a note: its copies share it) */
+        mod = R_SIN(2 * R_PI * PH(v->mod_phase) + c->fb * v->mod_prev);
+        v->mod_prev = mod;
+        idx = c->index * (1 - c->openv + c->openv * v->mod_env);
+        pm = mod * idx * K(0.16);
+
+        /* the carrier's copies: the phase-modulated wavetable, between frames and samples (the index clamped: a tiny
+         * negative phase can round to 1.0, Sprint 3e) */
+        for (u = 0; u < c->nu; u++) {
+            real ph = PH(v->phase[u]) + pm, pos, fr, va, vb, x;
+            int32_t j;
+            ph -= R_FLOOR(ph);
+            pos = ph * SIZE;
+            j = (int32_t)pos;
+            if (j >= (int32_t)SIZE)
+                j = (int32_t)SIZE - 1;
+            if (j < 0)
+                j = 0;
+            fr = pos - j;
+            va = tA[j] + (tA[j + 1] - tA[j]) * fr;
+            vb = tB[j] + (tB[j + 1] - tB[j]) * fr;
+            x = (va + (vb - va) * c->ff) * v->env * gain;
+            if (u == 0)
+                acc = x;
+            else
+                acc += x;
+            sd += x * c->pan[u];
+            ph_step(&v->phase[u], inc[u]);
+        }
+        mid[i] = first ? (float)acc : mid[i] + (float)acc;
+        if (c->side)
+            side[i] += (float)sd;
+        ph_step(&v->mod_phase, mod_inc);
+    }
+    if (bad(v->mod_prev) || bad(v->freq)) {   /* the safety net: a non-finite value never latches it silent */
+        v->mod_prev = 0;
+        v->freq = 440 * R_EXP2((real)(v->note - 69) / 12);
+    }
+}
+
+/* the low-pass SVF (TPT, Zavalishin), in place */
+static int svf(float *x, uint32_t n, real *ic1, real *ic2, real a1, real a2, real a3)
+{
+    uint32_t i;
+    for (i = 0; i < n; i++) {
+        real v3 = x[i] - *ic2, v1 = a1 * *ic1 + a2 * v3, v2 = *ic2 + a2 * *ic1 + a3 * v3;
+        *ic1 = 2 * v1 - *ic1;
+        *ic2 = 2 * v2 - *ic2;
+        FLUSH(*ic1);
+        FLUSH(*ic2);
+        x[i] = (float)v2;
+    }
+    if (bad(*ic1) || bad(*ic2)) {
+        *ic1 = *ic2 = 0;
+        return 1;
+    }
+    return 0;
+}
 
 void splfm_voice_render(splfm_t *s, float *out, uint32_t n)   /* render(): one span */
 {
     const real sr = s->sr;
     const float *p = s->p;
-    uint32_t i;
-    int32_t dest, shape, ri, mip, fi;
-    real ratio, attack_inc, decay_coef, rel_coef, mod_decay_coef, lfo_now, semis, target, f;
-    pinc_t inc, mod_inc, lfo_inc;
-    real fc, g, k, a1, a2, a3, wt, ff, index, fb, gain;
-    const splfm_wt_t *tA, *tB;
+    uint32_t i, k;
+    int32_t dest, shape, ri, first = 1;
+    real lfo_now, fc, g, kk, a1, a2, a3, wt;
+    pinc_t lfo_inc;
+    span_t c;
+    float *side;
+    int broken = 0;
     if (!n)
         return;
-    if (s->stage == 0 && s->env < K(1e-5)) {
+    if (s->side_pos + n > SPLFM_BLOCK)   /* (more than a block between splfm_voice_begin calls: no side) */
+        s->side_pos = 0, s->side_on = 0;
+    side = s->side + s->side_pos;
+    for (k = 0; k < SPLFM_MAX_VOICES && idle(&s->v[k]); k++)
+        ;
+    if (k == SPLFM_MAX_VOICES) {         /* all quiet */
         for (i = 0; i < n; i++)
             out[i] = 0;
+        if (s->side_on)
+            for (i = 0; i < n; i++)
+                side[i] = 0;
+        s->side_pos += n;
 #ifdef SPLFM_REF
         s->lfo_phase += (real)p[SPLFM_LFO_RATE] * (real)n / sr;   /* the LFO runs on: in phase between notes */
         s->lfo_phase -= R_FLOOR(s->lfo_phase);
@@ -352,110 +612,74 @@ void splfm_voice_render(splfm_t *s, float *out, uint32_t n)   /* render(): one s
     dest = (int32_t)p[SPLFM_LFO_DEST];
     shape = (int32_t)p[SPLFM_LFO_SHAPE];
     ri = iround(p[SPLFM_RATIO]);
-    ratio = RATIOS[ri < 0 ? 0 : ri > 9 ? 9 : ri];
-    attack_inc = 1 / maxr(1, (real)p[SPLFM_ATTACK] * sr);
-    decay_coef = R_EXP(-4 / maxr(1, (real)p[SPLFM_DECAY] * sr));
-    rel_coef = R_EXP(-4 / maxr(1, (real)p[SPLFM_RELEASE] * sr));
-    mod_decay_coef = R_EXP(-4 / maxr(1, (real)p[SPLFM_DECAY] * K(0.6) * sr));
+    c.ratio = RATIOS[ri < 0 ? 0 : ri > 9 ? 9 : ri];
+    c.attack_inc = 1 / maxr(1, (real)p[SPLFM_ATTACK] * sr);
+    c.decay_coef = R_EXP(-4 / maxr(1, (real)p[SPLFM_DECAY] * sr));
+    c.rel_coef = R_EXP(-4 / maxr(1, (real)p[SPLFM_RELEASE] * sr));
+    c.mod_decay_coef = R_EXP(-4 / maxr(1, (real)p[SPLFM_DECAY] * K(0.6) * sr));
+    c.sustain = p[SPLFM_SUSTAIN];
     lfo_inc = PINC((real)p[SPLFM_LFO_RATE] / sr);
 
-    /* block-rate pitch */
+    /* block-rate modulation */
     lfo_now = lfo(s, shape) * s->s_lfoamt;
-    semis = (real)(s->note - 69) + (real)p[SPLFM_SEMI] + (real)p[SPLFM_OCTAVE] * 12 + s->s_fine / 100 + (real)s->bend +
-            (dest == 1 ? lfo_now * 2 : 0);
-    target = 440 * R_EXP2(semis / 12);
-    s->freq += (target - s->freq) * K(0.5);
-    f = s->freq;
-    inc = PINC(f / sr);
-    mod_inc = PINC(f * ratio / sr);
-    mip = f < 220 ? 0 : f < 900 ? 1 : 2;
+    c.lfo_pitch = dest == 1 ? lfo_now * 2 : 0;
 
-    /* the filter's coefficients, once a span (TPT SVF, Zavalishin) */
+    /* the filter's coefficients, once a span */
     fc = s->s_cutoff * (dest == 3 ? R_EXP2(lfo_now * K(2.5)) : 1);
     fc = fc < 30 ? 30 : fc > sr * K(0.45) ? sr * K(0.45) : fc;
     g = R_TAN(R_PI * fc / sr);
-    k = 2 - K(1.9) * s->s_res;
-    a1 = 1 / (1 + g * (g + k));
+    kk = 2 - K(1.9) * s->s_res;
+    a1 = 1 / (1 + g * (g + kk));
     a2 = g * a1;
     a3 = g * a2;
 
     wt = s->s_wt + (dest == 0 ? lfo_now * K(0.5) : 0);
     wt = (wt < 0 ? 0 : wt > 1 ? 1 : wt) * (real)(FRAMES - 1u);
-    fi = (int32_t)R_FLOOR(wt);
-    if (fi > (int32_t)FRAMES - 2)
-        fi = (int32_t)FRAMES - 2;
-    ff = wt - fi;
-    tA = s->wt + ((uint32_t)mip * FRAMES + (uint32_t)fi) * STRIDE;
-    tB = tA + STRIDE;
-    index = (s->s_fm + (dest == 2 ? lfo_now * K(0.5) : 0)) * K(3.2);
-    fb = s->s_fb * K(1.2);
-    gain = s->s_level * s->vel * K(0.55) * WT_SCALE;   /* (the int16 tables' scale folded in) */
+    c.fi = (int32_t)R_FLOOR(wt);
+    if (c.fi > (int32_t)FRAMES - 2)
+        c.fi = (int32_t)FRAMES - 2;
+    c.ff = wt - c.fi;
+    c.index = (s->s_fm + (dest == 2 ? lfo_now * K(0.5) : 0)) * K(3.2);
+    c.fb = s->s_fb * K(1.2);
+    c.openv = s->s_openv;
+    /* the level: a chord's notes share the headroom (POLY -6 dB, ECO -9 dB a note; MONO as the website) */
+    c.gain = s->s_level * (mode_of(s) == 2 ? K(0.35) : mode_of(s) == 1 ? K(0.5) : 1);
+    unison(s, &c);
+    if (c.side)
+        for (i = 0; i < n; i++)
+            side[i] = 0;
 
-    for (i = 0; i < n; i++) {
-        real mod, idx, ph, pos, fr, va, vb, x, v1, v2, v3;
-        int32_t j;
-        /* envelopes */
-        if (s->stage == 1) {
-            s->env += attack_inc;
-            if (s->env >= 1) {
-                s->env = 1;
-                s->stage = 2;
-            }
-        } else if (s->stage == 2) {
-            s->env = p[SPLFM_SUSTAIN] + (s->env - p[SPLFM_SUSTAIN]) * decay_coef;
-        } else if (s->stage == 3) {
-            s->env *= rel_coef;
-            if (s->env < K(1e-5)) {
-                s->env = 0;
-                s->stage = 0;
-            }
+    for (k = 0; k < SPLFM_MAX_VOICES; k++)
+        if (!idle(&s->v[k])) {
+            voice_one(s, &s->v[k], &c, out, side, n, first);
+            first = 0;
         }
-        s->mod_env *= s->stage == 3 ? rel_coef : mod_decay_coef;
-        FLUSH(s->env);
-        FLUSH(s->mod_env);
+    broken |= svf(out, n, &s->ic1, &s->ic2, a1, a2, a3);
 
-        /* the modulator: a sine with self-feedback */
-        mod = R_SIN(2 * R_PI * PH(s->mod_phase) + fb * s->mod_prev);
-        s->mod_prev = mod;
-        idx = index * (1 - s->s_openv + s->s_openv * s->mod_env);
-
-        /* the carrier: the phase-modulated wavetable, between frames and samples (the index clamped: a tiny
-         * negative phase can round to 1.0, Sprint 3e) */
-        ph = PH(s->phase) + mod * idx * K(0.16);
-        ph -= R_FLOOR(ph);
-        pos = ph * SIZE;
-        j = (int32_t)pos;
-        if (j >= (int32_t)SIZE)
-            j = (int32_t)SIZE - 1;
-        if (j < 0)
-            j = 0;
-        fr = pos - j;
-        va = tA[j] + (tA[j + 1] - tA[j]) * fr;
-        vb = tB[j] + (tB[j + 1] - tB[j]) * fr;
-        x = (va + (vb - va) * ff) * s->env * gain;
-
-        /* the low-pass SVF */
-        v3 = x - s->ic2;
-        v1 = a1 * s->ic1 + a2 * v3;
-        v2 = s->ic2 + a2 * s->ic1 + a3 * v3;
-        s->ic1 = 2 * v1 - s->ic1;
-        s->ic2 = 2 * v2 - s->ic2;
-        FLUSH(s->ic1);
-        FLUSH(s->ic2);
-        out[i] = (float)v2;
-
-        ph_step(&s->phase, inc);
-        ph_step(&s->mod_phase, mod_inc);
-        if (ph_step(&s->lfo_phase, lfo_inc))     /* a new LFO cycle: a new S&H value */
-            s->sh = rnd(s) * 2 - 1;
+    /* the side (the copies' stereo spread), through its own filter, rung out when the spread stops */
+    if (c.side || s->is1 != 0 || s->is2 != 0) {
+        if (!c.side)
+            for (i = 0; i < n; i++)
+                side[i] = 0;
+        if (!s->side_on)                 /* the block's earlier spans had none */
+            for (i = 0; i < s->side_pos; i++)
+                s->side[i] = 0;
+        s->side_on = 1;
+        if (svf(side, n, &s->is1, &s->is2, a1, a2, a3))
+            for (i = 0; i < n; i++)
+                side[i] = 0;
+    } else if (s->side_on) {
+        for (i = 0; i < n; i++)
+            side[i] = 0;
     }
-    /* the safety net: a non-finite value never latches the voice silent */
-    if (bad(s->ic1) || bad(s->ic2) || bad(s->mod_prev) || bad(s->freq)) {
-        s->ic1 = s->ic2 = s->mod_prev = 0;
-        s->freq = 440 * R_EXP2((real)(s->note - 69) / 12);
+    s->side_pos += n;
+
+    for (i = 0; i < n; i++)              /* the LFO, a sample at a time (a new cycle: a new S&H value) */
+        if (ph_step(&s->lfo_phase, lfo_inc))
+            s->sh = rnd(s) * 2 - 1;
+    if (broken)
         for (i = 0; i < n; i++)
             out[i] = 0;
-    }
 }
 
 /* ---------------------------------------------------------------------- fx --- */
@@ -541,13 +765,15 @@ void splfm_fx(splfm_t *s, const float *mono, float *l, float *r, uint32_t n)
 {
     uint32_t i;
     float t_drive, t_dry, t_wet, t_fb, t_dt;
-    int settled;
+    int settled, side_on = (int)s->side_on;
+    const float *side = s->side;
+    uint32_t side_n = s->side_pos;
     float cg = (float)(1 - R_EXP((real)(-1.0f / (0.02f * s->sr))));   /* setTargetAtTime: tau 20 ms, 50 ms */
     float ct = (float)(1 - R_EXP((real)(-1.0f / (0.05f * s->sr))));
     fx_targets(s, &t_drive, &t_dry, &t_wet, &t_fb, &t_dt);
     settled = s->g_drive == t_drive && s->g_dry == t_dry && s->g_wet == t_wet && s->g_fb == t_fb && s->d_time == t_dt;
     for (i = 0; i < n; i++) {
-        float x, yl, yr, inl, inr, fr;
+        float x, xl, xr, yl, yr, inl, inr, fr;
         uint32_t i0, i1;
         if (!settled) {                  /* (once at their targets, the glides stay there: skipped) */
             glide(&s->g_drive, t_drive, cg);
@@ -559,6 +785,12 @@ void splfm_fx(splfm_t *s, const float *mono, float *l, float *r, uint32_t n)
         x = mono[i];
         FLUSH(x);
         x = drive(s, x) * s->g_drive;
+        xl = xr = x;
+        if (side_on && i < side_n) {    /* the unison's spread: mid +- side (the side not driven: kept clean) */
+            float sd = side[i] * s->g_drive;
+            xl = x + sd;
+            xr = x - sd;
+        }
         /* the ping-pong: send -> L; L -> fb -> R; R -> fb -> L */
         dl_at(s->dlen, s->dpos, s->d_time, &i0, &i1, &fr);   /* (one position for both channels) */
         yl = dl_read(s->dl, i0, i1, fr);
@@ -568,9 +800,11 @@ void splfm_fx(splfm_t *s, const float *mono, float *l, float *r, uint32_t n)
         s->dl[s->dpos] = dl_word(inl);
         s->dr[s->dpos] = dl_word(inr);
         s->dpos = s->dpos + 1u < s->dlen ? s->dpos + 1u : 0u;
-        l[i] = (x * s->g_dry + yl * s->g_wet) * s->out_gain;
-        r[i] = (x * s->g_dry + yr * s->g_wet) * s->out_gain;
+        l[i] = (xl * s->g_dry + yl * s->g_wet) * s->out_gain;
+        r[i] = (xr * s->g_dry + yr * s->g_wet) * s->out_gain;
     }
+    s->side_on = 0;
+    s->side_pos = 0;
     for (i = 0; i < 48u; i++)            /* the oversampler's state: never non-finite */
         if ((i < 32u && bad(s->up_z[i])) || bad(s->dn_z[i])) {
             for (i = 0; i < 32u; i++)

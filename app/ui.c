@@ -6,8 +6,10 @@
  * view, saved with SAVE); the chrome stays SPLNTR cyan, as on the Lab page.
  * Part of app.c (included there, in the unity build): the engine, the queue to it and the settings are in scope. */
 
+static int32_t iround(float v) { return (int32_t)(v < 0.0f ? v - 0.5f : v + 0.5f); }
+
 /* ------------------------------------------------------------------ pages --- */
-enum { PG_PLAY, PG_OSC, PG_FM, PG_ENV, PG_LFO, PG_FX, PG_N };
+enum { PG_PLAY, PG_OSC, PG_FM, PG_ENV, PG_LFO, PG_FX, PG_VOICE, PG_N };
 typedef struct {
     const char *tab, *title;
     int8_t knob[4];                      /* K1-K4: SPLFM_* ids, -1 free */
@@ -20,15 +22,17 @@ static const page_t PAGES[PG_N] = {
     {"ENV", "AMP ENVELOPE  ADSR", {SPLFM_ATTACK, SPLFM_DECAY, SPLFM_SUSTAIN, SPLFM_RELEASE}, {-1, -1}},
     {"LFO", "LFO 1", {SPLFM_LFO_RATE, SPLFM_LFO_AMOUNT, -1, -1}, {SPLFM_LFO_DEST, SPLFM_LFO_SHAPE}},
     {"FX", "FILTER  DRIVE  DELAY", {SPLFM_CUTOFF, SPLFM_RES, SPLFM_DRIVE, SPLFM_MIX}, {SPLFM_DELAY_TIME, SPLFM_FEEDBACK}},
+    {"VOICE", "VOICES  UNISON", {SPLFM_UNISON, SPLFM_DETUNE, SPLFM_SPREAD, -1}, {SPLFM_VOICES, -1}},
 };
-/* the button that opens each page (pressed again, or HOME: the Play view) */
-static const uint8_t PAGE_BTN[PG_N] = {B_HOME, B_EDIT, B_SEL, B_ENV, B_LFO, B_FX};
+/* the button that opens each page (pressed again, or HOME: the Play view). VOICE is OSC's second page: EDIT on OSC
+ * opens it, EDIT on it goes back to the Play view */
+static const uint8_t PAGE_BTN[PG_N] = {B_HOME, B_EDIT, B_SEL, B_ENV, B_LFO, B_FX, 0xFFu};
 
 /* the parameters as the Lab names and shows them (params.ts) */
 static const char *const P_LABEL[SPLFM_NPARAM] = {
     "WT POS", "SEMI", "FINE", "LEVEL", "OCT", "RETRIG", "RATIO", "AMOUNT", "FEEDBK", "OP ENV",
     "ATTACK", "DECAY", "SUSTAIN", "RELEASE", "RATE", "AMOUNT", "DEST", "SHAPE",
-    "CUTOFF", "RES", "DRIVE", "DLY MIX", "TIME", "FEEDBK"};
+    "CUTOFF", "RES", "DRIVE", "DLY MIX", "TIME", "FEEDBK", "MODE", "UNISON", "DETUNE", "SPREAD"};
 static uint32_t p_exp(uint32_t id)       /* knob travel is logarithmic (times, frequencies) */
 {
     return id == SPLFM_ATTACK || id == SPLFM_DECAY || id == SPLFM_RELEASE || id == SPLFM_LFO_RATE || id == SPLFM_CUTOFF;
@@ -104,7 +108,7 @@ static void patch_from_preset(void)
 {
     uint32_t i;
     for (i = 0; i < SPLFM_NPARAM; i++)
-        pg.p[i] = SPLFM_PRESETS[set.preset].v[i];
+        pg.p[i] = preset_at(set.preset)->v[i];
 }
 
 /* -------------------------------------------------------------- the values --- */
@@ -165,6 +169,23 @@ static void p_text(uint32_t id, float v, char *b)   /* params.ts fmt(), in the F
     case SPLFM_LFO_SHAPE: text_cat(b, SHAPE[clamp(r, 0, 3)]); return;
     case SPLFM_DELAY_TIME: text_cat(b, TIME[clamp(r, 0, 3)]); return;
     case SPLFM_FEEDBACK: text_cat(b, FB[clamp(r, 0, 3)]); return;
+    case SPLFM_VOICES: text_cat(b, r == 2 ? "ECO 8" : r == 1 ? "POLY 4" : "MONO"); return;
+    case SPLFM_UNISON:
+        int_text(r, t);
+        text_cat(b, t);
+        if (iround(pg.p[SPLFM_VOICES]) == 2 && r > 1)        /* ECO plays no copies */
+            text_cat(b, " OFF");
+        else if (iround(pg.p[SPLFM_VOICES]) == 1 && r > (int32_t)syn.uni_cap) {   /* POLY: 4 at most */
+            text_cat(b, " >");
+            int_text((int32_t)syn.uni_cap, t);
+            text_cat(b, t);
+        }
+        return;
+    case SPLFM_DETUNE:
+        int_text((int32_t)(v * 50.0f + 0.5f), t);
+        text_cat(b, t);
+        text_cat(b, " CT");
+        return;
     case SPLFM_ATTACK: case SPLFM_DECAY: case SPLFM_RELEASE:
         if (v < 1.0f) {
             int_text((int32_t)(v * 1000.0f + 0.5f), t);
@@ -342,7 +363,7 @@ static void preset_tag(char *t)          /* "09 REESE GROWL" */
     t[1] = (char)('0' + (set.preset + 1u) % 10u);
     t[2] = ' ';
     t[3] = 0;
-    upper(SPLFM_PRESETS[set.preset].name, name);
+    upper(preset_at(set.preset)->name, name);
     text_cat(t, name);
 }
 
@@ -363,7 +384,12 @@ static void draw_header(uint32_t now)
         t[7] = (char)('0' + (set.preset + 1u) / 10u);
         t[8] = (char)('0' + (set.preset + 1u) % 10u);
         t[9] = 0;
-        text_cat(t, " / 10");
+        {
+            char n[8];
+            text_cat(t, " / ");
+            int_text((int32_t)NPRE, n);
+            text_cat(t, n);
+        }
         x = 232 - text_w(&FONT_XS, t);
         cv_text(x, 2, &FONT_XS, t, C_LBL);
         if (FM1B_BLE)                    /* Bluetooth: lit while a computer or a device is connected */
@@ -372,11 +398,13 @@ static void draw_header(uint32_t now)
     } else {
         uint32_t i;
         int32_t x = 6;
-        for (i = PG_OSC; i < PG_N; i++) {
-            int32_t w = text_w(&FONT_XS, PAGES[i].tab) + 8;
-            if (i == pg.page)
+        for (i = PG_OSC; i < PG_VOICE; i++) {   /* (VOICE takes OSC's tab: both are EDIT's) */
+            int on = i == pg.page || (i == PG_OSC && pg.page == PG_VOICE);
+            const char *tab = i == PG_OSC && pg.page == PG_VOICE ? PAGES[PG_VOICE].tab : PAGES[i].tab;
+            int32_t w = text_w(&FONT_XS, tab) + 8;
+            if (on)
                 cv_rect(x, 3, w, 14, C_CYAN);
-            cv_text(x + 4, 2, &FONT_XS, PAGES[i].tab, i == pg.page ? C_BG : C_LBL);
+            cv_text(x + 4, 2, &FONT_XS, tab, on ? C_BG : C_LBL);
             x += w + 1;
         }
         preset_tag(t);
@@ -523,6 +551,51 @@ static void disp_fx(void)
     cv_text(DX + 112, DY + 17, &FONT_XS, "FILTER", C_LBL);
 }
 
+/* VOICE: the voices (lit while they sound, with their notes) and the unison copies across the stereo field */
+static void disp_voice(void)
+{
+    int32_t mode = clamp(iround(pg.p[SPLFM_VOICES]), 0, 2), nv = mode == 2 ? 8 : mode == 1 ? 4 : 1, i, j;
+    int32_t nu = clamp(iround(pg.p[SPLFM_UNISON]), 1, 7);
+    float spread = pg.p[SPLFM_SPREAD], det = pg.p[SPLFM_DETUNE];
+    char t[8];
+    if (mode == 2)
+        nu = 1;
+    else if (mode == 1 && nu > (int32_t)syn.uni_cap)
+        nu = (int32_t)syn.uni_cap;
+    /* the voices: a column of lanes on the left */
+    for (i = 0; i < nv; i++) {
+        const splfm_voice_t *v = &syn.v[i];   /* (the audio's state, read only) */
+        int32_t lh = nv == 8 ? 9 : nv == 4 ? 18 : 30, y = DY + 20 + i * (lh + 1), on = v->stage != 0;
+        uint32_t lvl = on ? (uint32_t)(fm_clampf((float)v->env, 0.0f, 1.0f) * 255.0f) : 0u;
+        frame_rect(DX + 6, y, 74, lh, RGB(11, 13, 16), on ? scale565(grad[i * 28], 140u) : C_CHIPBD);
+        if (on) {
+            cv_rect(DX + 7, y + 1, (int32_t)(lvl * 72u / 255u), lh - 2, scale565(grad[i * 28], 50u + lvl / 3u));
+            note_name(v->note, t);
+            if (lh >= 15)
+                cv_text(DX + 10, y + (lh - 15) / 2, &FONT_XS, t, C_TXT);
+        }
+    }
+    /* the copies: a wave each, placed by their pan, stacked by their detune */
+    cv_rect(DX + 150, DY + 18, 1, 62, C_TRACK);   /* the centre */
+    cv_text(DX + 92, DY + 80, &FONT_XS, "L", C_LBL);
+    cv_text(DX + 204, DY + 80, &FONT_XS, "R", C_LBL);
+    for (j = 0; j < nu; j++) {
+        float tpos = nu == 1 ? 0.0f : -1.0f + 2.0f * (float)j / (float)(nu - 1);
+        int32_t cx = DX + 150 + (int32_t)(tpos * spread * 52.0f), cy = DY + 26 + j * (44 / (nu > 1 ? nu - 1 : 1));
+        uint16_t c = grad[clamp(112 + (int32_t)(tpos * 100.0f), 0, VW - 1)];
+        int32_t px = 0, py = 0, k;
+        if (nu == 1)
+            cy = DY + 48;
+        for (k = 0; k <= 36; k++) {      /* a little saw-ish cycle, squeezed by its detune */
+            float ph = (float)k / 36.0f * (1.0f + tpos * det * 0.25f);
+            int32_t x = cx - 18 + k, y = cy - (int32_t)(fm_sinf(6.2831853f * ph) * 6.0f);
+            if (k)
+                cv_line(px, py, x, y, c);
+            px = x, py = y;
+        }
+    }
+}
+
 static int on_page(uint32_t pgi, int32_t id)   /* the parameter is one of the page's knobs or switches */
 {
     uint32_t j;
@@ -546,6 +619,7 @@ static void draw_display(uint32_t now)
     case PG_ENV: disp_env(); break;
     case PG_LFO: disp_lfo(); break;
     case PG_FX: disp_fx(); break;
+    case PG_VOICE: disp_voice(); break;
     }
     cv_rect(DX + 1, DY + 1, VW - 2, 15, C_BOX);   /* the title bar, over the picture */
     cv_text(DX + 5, DY + 1, &FONT_XS, p->title, C_CYAN);
@@ -603,7 +677,9 @@ static void ui_footer(int32_t y, int left_preset)
         v[1] = (char)('0' + (set.preset + 1u) % 10u);
         v[2] = 0;
         text_cat(t, v);
-        text_cat(t, " / 10");
+        text_cat(t, " / ");
+        int_text((int32_t)NPRE, v);
+        text_cat(t, v);
     } else {
         text_cat(t, "COLOR ");
         text_cat(t, PAL_NAME[set.palette]);
@@ -652,7 +728,7 @@ static void draw_play_name(void)
     char t[40], v[8];
     int32_t note = sounding;
     cv_begin(240, 52, C_BG);
-    upper(SPLFM_PRESETS[set.preset].name, t);
+    upper(preset_at(set.preset)->name, t);
     cv_text(8, 0, &FONT_L, t, C_TXT);
     t[0] = 0;
     text_cat(t, "NOTE ");
@@ -665,7 +741,13 @@ static void draw_play_name(void)
     octave_text(v);
     text_cat(t, v);
     text_cat(t, "   ");
-    text_cat(t, PAL_NAME[set.palette]);
+    p_text(SPLFM_VOICES, pg.p[SPLFM_VOICES], v);
+    text_cat(t, v);
+    if (iround(pg.p[SPLFM_UNISON]) > 1 && iround(pg.p[SPLFM_VOICES]) != 2) {
+        text_cat(t, " X");
+        int_text(clamp(iround(pg.p[SPLFM_UNISON]), 1, iround(pg.p[SPLFM_VOICES]) == 1 ? (int32_t)syn.uni_cap : 7), v);
+        text_cat(t, v);
+    }
     cv_text(9, 34, &FONT_XS, t, C_LBL);
     if (pg.flash_id >= 0 && plat_ms() < pg.flash_until) {   /* a knob turned here: the last page's parameter */
         char s[32];
@@ -690,7 +772,7 @@ static void draw_scope(int32_t y0, int32_t h)
 {
     static int16_t ys[VW - 2];
     int32_t i, t0 = 0, mid = y0 + h / 2, peak = 1, span, look;
-    float g, f = (float)syn.freq, step;
+    float g, f = splfm_freq(&syn), step;
     /* two cycles of the note playing (the engine's pitch, read only), 5 to 90 ms; the trigger looks back a cycle */
     span = clamp((int32_t)(2.0f * (float)SR / (f > 1.0f ? f : 1.0f)), 222, (int32_t)SCOPE_N / 2 - 8);
     look = clamp(span / 2 + 8, 16, (int32_t)SCOPE_N / 2);
@@ -790,7 +872,7 @@ static void ui_draw(int live)
 
 static int ui_live(void)                 /* a display that moves by itself: redrawn about 30 times a second */
 {
-    return pg.page == PG_PLAY || pg.page == PG_LFO;
+    return pg.page == PG_PLAY || pg.page == PG_LFO || pg.page == PG_VOICE;
 }
 
 static void ui_init(void)              /* (every start: the host simulator's reboot keeps the statics) */
@@ -815,7 +897,11 @@ static int ui_button(uint32_t k)        /* 1: it was a page's or the Play view's
     uint32_t i;
     for (i = 0; i < PG_N; i++)
         if (PAGE_BTN[i] == k) {
-            if (i == PG_PLAY)
+            if (i == PG_OSC && pg.page == PG_OSC)   /* EDIT again: OSC's second page */
+                pg.page = pg.last_page = PG_VOICE;
+            else if (i == PG_OSC && pg.page == PG_VOICE)
+                pg.page = PG_PLAY;
+            else if (i == PG_PLAY)
                 pg.page = pg.page == PG_PLAY ? pg.last_page : PG_PLAY;
             else if (pg.page == i)
                 pg.page = PG_PLAY;

@@ -16,7 +16,7 @@
 typedef struct {
     uint32_t magic;
     int8_t octave;                       /* -2 .. +2: the keys' (the preset has an octave of its own) */
-    uint8_t preset;                      /* 0 .. SPLFM_NPRESETS-1 (F1's "wave" byte: the record's size is unchanged) */
+    uint8_t preset;                      /* 0 .. NPRE-1 (F1's "wave" byte: the record's size is unchanged) */
     uint8_t ble_off;                     /* Bluetooth switched off (REC held); 0, the default: on */
     uint8_t palette;                     /* the displays' colors: one of the Lab's five (ui.c PAL_NAME); F1's spare byte */
 } settings_t;
@@ -45,6 +45,12 @@ static union {
     float scratch[SPLFM_TABLES_SCRATCH];
     int16_t d[2][SPLFM_DELAY_LEN(SR)];
 } dly PLAT_POOL;
+/* the presets: the website's ten, then the device's templates (Init Poly, Init Unison, Init Eco) */
+#define NPRE (SPLFM_NPRESETS + SPLFM_NTEMPLATES)
+static const splfm_patch_t *preset_at(uint32_t i)
+{
+    return i < SPLFM_NPRESETS ? &SPLFM_PRESETS[i] : &SPLFM_TEMPLATES[i < NPRE ? i - SPLFM_NPRESETS : 0u];
+}
 static splfm_t syn;                      /* the audio interrupt's alone, but at boot */
 
 /* the main loop's notes and preset changes reach the engine through a queue, played at the next block's start (MIDI
@@ -109,8 +115,8 @@ static void ev_drain(void)                   /* audio interrupt: the main loop's
         case SEV_OFF: splfm_note_off(&syn, (int32_t)a); break;
         case SEV_ALL: splfm_all_off(&syn); break;
         case SEV_PRESET:
-            if (a < SPLFM_NPRESETS)
-                splfm_patch(&syn, SPLFM_PRESETS[a].v);
+            if (a < NPRE)
+                splfm_patch(&syn, preset_at(a)->v);
             break;
         case SEV_PARAM: splfm_set(&syn, a, ev_v[r % NEV]); break;
         }
@@ -185,7 +191,7 @@ static void settings_defaults(void)
 static void settings_load(void)          /* the saved settings, or the defaults when there are none or they are wrong */
 {
     if (plat_store_load(OBJ_SETTINGS, &set, sizeof set) != (int)sizeof set || set.magic != SET_MAGIC
-        || set.octave < -2 || set.octave > 2 || set.preset >= SPLFM_NPRESETS || set.ble_off > 1u
+        || set.octave < -2 || set.octave > 2 || set.preset >= NPRE || set.ble_off > 1u
         || set.palette >= 5u)
         settings_defaults();
 }
@@ -195,7 +201,7 @@ void app_init(void)                      /* the engine, then the saved settings 
     splfm_tables(wt, dly.scratch);
     splfm_init(&syn, (float)SR, wt, dly.d[0], dly.d[1]);
     settings_load();
-    splfm_patch(&syn, SPLFM_PRESETS[set.preset].v);
+    splfm_patch(&syn, preset_at(set.preset)->v);
 }
 
 /* --------------------------------------------------------------------- UI --- */
@@ -276,7 +282,7 @@ static void speak(void)
         text_cat(t, APP_NAME ". OCTAVE ");
         text_cat(t, o);
         text_cat(t, ". PRESET ");
-        upper(SPLFM_PRESETS[set.preset].name, o2);
+        upper(preset_at(set.preset)->name, o2);
         text_cat(t, o2);
         if (midi_count) {                    /* the last MIDI message in, as the screen shows it */
             static const char *const PORT[NPORTS] = {"USB", "BLE", "TRS"};
@@ -449,11 +455,11 @@ static void input(void)
             ble_device_say();
         } else if (k == EN_PRESET) {         /* the next / previous preset, round */
             char name[24];
-            set.preset = (uint8_t)(((int32_t)set.preset + e % (int32_t)SPLFM_NPRESETS + (int32_t)SPLFM_NPRESETS) %
-                                   (int32_t)SPLFM_NPRESETS);
+            set.preset = (uint8_t)(((int32_t)set.preset + e % (int32_t)NPRE + (int32_t)NPRE) %
+                                   (int32_t)NPRE);
             set_dirty = 1;
             ev_post(SEV_PRESET, set.preset, 0);
-            upper(SPLFM_PRESETS[set.preset].name, name);
+            upper(preset_at(set.preset)->name, name);
             patch_from_preset();
             app_say("PRESET", name);
         } else if (!ui_encoder(k, e)) {
@@ -575,7 +581,7 @@ int app_expect(const char *what, int *got)
         *got = ui.vel[ui.last_key];
     else if (!strcmp(what, "prs"))
         *got = ui.prs[ui.last_key];
-    else if (!strcmp(what, "page"))      /* ui.c PG_*: 0 the Play view, 1 OSC .. 5 FX */
+    else if (!strcmp(what, "page"))      /* ui.c PG_*: 0 the Play view, 1 OSC .. 5 FX, 6 VOICE */
         *got = pg.page;
     else if (!strcmp(what, "palette"))
         *got = set.palette;
@@ -583,6 +589,11 @@ int app_expect(const char *what, int *got)
         *got = pg.view;
     else if (!strncmp(what, "param", 5)) {   /* paramN: parameter N (SPLFM_*) x 1000, the screen's copy */
         float v = pg.p[atoi(what + 5) % SPLFM_NPARAM];
+        *got = (int)(v * 1000.0f + (v < 0 ? -0.5f : 0.5f));
+    } else if (!strcmp(what, "voices"))   /* the engine's voices sounding (MONO 1, POLY up to 4, ECO 8) */
+        *got = (int)splfm_active(&syn);
+    else if (!strncmp(what, "engine", 6) && what[6] >= '0' && what[6] <= '9') {   /* engineN: the engine's parameter N x 1000 */
+        float v = syn.p[atoi(what + 6) % SPLFM_NPARAM];
         *got = (int)(v * 1000.0f + (v < 0 ? -0.5f : 0.5f));
     } else if (!strcmp(what, "engine_drive"))   /* the engine's DRIVE x 1000: a turn reached it */
         *got = (int)(syn.p[SPLFM_DRIVE] * 1000.0f + 0.5f);
