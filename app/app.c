@@ -115,6 +115,11 @@ static void ev_drain(void)                   /* audio interrupt: the main loop's
     ev_r = r;
 }
 
+/* the render's cost by stage, for the CPU breakdown on the screen: running totals of plat_ticks24 ticks (voice, fx,
+ * limiter) and of the frames rendered, written here, read by the UI as differences (no reset, no race) */
+enum { DSP_VOICE, DSP_FX, DSP_LIMIT, DSP_N };
+static volatile uint32_t dsp_ticks[DSP_N], dsp_frames;
+
 void app_render(int32_t *lr, uint32_t n, uint32_t master_q12)
 {
     float l[SPLFM_BLOCK], r[SPLFM_BLOCK];
@@ -124,8 +129,19 @@ void app_render(int32_t *lr, uint32_t n, uint32_t master_q12)
     midi_in();
     for (k = 0; k < n; k += SPLFM_BLOCK) {   /* the browser's control rate: 128 frames (APP_BLOCK is 256) */
         uint32_t m = n - k < SPLFM_BLOCK ? n - k : SPLFM_BLOCK;
-        splfm_process(&syn, l, r, m);
+        float mono[SPLFM_BLOCK];
+        uint32_t t0 = plat_ticks24(), t1, t2, t3;
+        splfm_voice_begin(&syn);             /* (splfm_process, in its stages, each timed) */
+        splfm_voice_render(&syn, mono, m);
+        t1 = plat_ticks24();
+        splfm_fx(&syn, mono, l, r, m);
+        t2 = plat_ticks24();
         splfm_limit(&syn, l, r, m, 0.98f);   /* (the browser's bus has a limiter: this stands in for it) */
+        t3 = plat_ticks24();
+        dsp_ticks[DSP_VOICE] += t1 - t0;
+        dsp_ticks[DSP_FX] += t2 - t1;
+        dsp_ticks[DSP_LIMIT] += t3 - t2;
+        dsp_frames += m;
         for (i = 0; i < m; i++) {
             gain_now += (gain - gain_now) * 0.004f;   /* ~5 ms: turning MASTER does not click */
             lr[2u * (k + i)] = muted ? 0 : (int32_t)(l[i] * gain_now);
@@ -417,6 +433,23 @@ static void input(void)
 
 void app_input_only(void) { input(); }
 
+/* the breakdown: each stage's share of the time the frames rendered took to play, % (from the running totals) */
+static uint8_t dsp_pct[DSP_N];
+static void dsp_update(void)
+{
+    static uint32_t last_t[DSP_N], last_f;
+    uint32_t f = dsp_frames, i, df = f - last_f;
+    if (!df)
+        return;
+    for (i = 0; i < DSP_N; i++) {
+        uint32_t t = dsp_ticks[i], dt = t - last_t[i];
+        float pct = (float)dt / ((float)df * ((float)(PLAT_TICKS_PER_US * 1000000u) / (float)SR)) * 100.0f;
+        dsp_pct[i] = (uint8_t)(pct > 99.0f ? 99.0f : pct + 0.5f);
+        last_t[i] = t;
+    }
+    last_f = f;
+}
+
 static void cell(int32_t x, int32_t y, int32_t w, const char *s, int on)   /* a labelled box, lit when on */
 {
     cv_rect(x, y, w, 18, on ? C_HI : C_LINE);
@@ -480,6 +513,14 @@ static void draw(void)
         cv_text(x, y, &FONT_XS, ENC_NAME[i], lit ? C_HI : C_GRAY);
         int_text(ui.turns[i], t);
         cv_text(x, y + 13, &FONT_XS, t, lit ? C_WHITE : C_DIM);
+    }
+    {                                        /* the CPU breakdown, in the free slot after K4: voice, fx, limiter % */
+        static const char *const DSP_NAME[DSP_N] = {"VC", "FX", "LM"};
+        for (i = 0; i < DSP_N; i++) {
+            cv_text(178 + (int32_t)i * 20, 116, &FONT_XS, DSP_NAME[i], C_GRAY);
+            int_text(dsp_pct[i], t);
+            cv_text(178 + (int32_t)i * 20, 129, &FONT_XS, t, C_WHITE);
+        }
     }
     cv_blit(0, 36);
     /* the keys, black above white: a held key fills to its velocity (amber), its pressure over that (white) */
@@ -565,10 +606,16 @@ void app_frame(void)
         last_note = sounding;
         ui.redraw = 1;
     }
-    if (now - cpu_at >= 500u && plat_cpu_pct() != last_cpu) {   /* the CPU readout, twice a second at most */
+    if (now - cpu_at >= 500u) {              /* the CPU readout and its breakdown, twice a second */
+        uint8_t was[DSP_N];
+        uint32_t i2;
         cpu_at = now;
+        for (i2 = 0; i2 < DSP_N; i2++)
+            was[i2] = dsp_pct[i2];
+        dsp_update();
+        if (plat_cpu_pct() != last_cpu || was[0] != dsp_pct[0] || was[1] != dsp_pct[1] || was[2] != dsp_pct[2])
+            ui.redraw = 1;
         last_cpu = plat_cpu_pct();
-        ui.redraw = 1;
     }
     if (pct != last_pct || (uint32_t)(plat_ble_connected() | plat_ble_device() << 1) != last_ble ||
         (ui.msg_until && now >= ui.msg_until)) {
@@ -605,6 +652,8 @@ int app_expect(const char *what, int *got)
         *got = set.octave;
     else if (!strcmp(what, "preset"))
         *got = set.preset;
+    else if (!strcmp(what, "dsp_frames"))   /* frames the render has timed (the breakdown runs) */
+        *got = dsp_frames > 0u;
     else if (!strcmp(what, "note"))      /* the note the engine plays, -1 none */
         *got = sounding;
     else if (!strcmp(what, "dirty"))

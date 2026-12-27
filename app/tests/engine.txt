@@ -151,6 +151,7 @@ expect peak_db_min -40
 expect peak_db_max 0
 midi 80 3C 00
 wait 2500
+expect dsp_frames 1
 # after the last release (Shimmer's: 3 s, and its delay at 70 % feedback): silence
 wait 6000
 peakreset

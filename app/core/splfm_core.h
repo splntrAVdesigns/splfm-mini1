@@ -77,7 +77,8 @@ typedef struct {
 #define SPLFM_NPRESETS 10u
 extern const splfm_patch_t SPLFM_PRESETS[SPLFM_NPRESETS];   /* presets.ts, in its order ("Init" first) */
 
-#define SPLFM_MAX_HELD 32u               /* held notes remembered for last-note priority */
+#define SPLFM_MAX_HELD 32u
+#define SPLFM_DRIVE_N 1024u              /* the drive curve's segments (power of two) */               /* held notes remembered for last-note priority */
 
 typedef struct {
     float sr;
@@ -97,8 +98,12 @@ typedef struct {
     uint32_t rng;
     /* the fx: drive, ping-pong delay, output */
     float drive_k, drive_norm;           /* tanh(k x) / tanh(k), k = 1 + 24 drive */
+    float drive_lut[SPLFM_DRIVE_N + 1u]; /* that curve over [-1, 1], as the browser's WaveShaper has it: rebuilt when
+                                          * DRIVE changes, read with linear interpolation (2 tanh a sample saved) */
     float g_drive, g_dry, g_wet, g_fb, d_time;   /* smoothed (the browser's setTargetAtTime) */
-    float up_z[16], dn_z[32];            /* the 2x oversampler's histories */
+    float up_z[32], dn_z[48];            /* the 2x oversampler's histories: the input's and the even outputs', each
+                                          * written twice (16 apart) so the filters read them without wrapping; the
+                                          * odd outputs' (a ring of 16) */
     uint32_t up_i, dn_i;
     int16_t *dl, *dr;
     uint32_t dlen, dpos;

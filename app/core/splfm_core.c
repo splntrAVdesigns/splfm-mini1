@@ -154,11 +154,16 @@ static void fx_targets(splfm_t *s, float *drive, float *dry, float *wet, float *
     *dt = DELAY_TIMES[iround(clampf(s->p[SPLFM_DELAY_TIME], 0, 3))] * s->sr;
 }
 
-static void drive_curve(splfm_t *s)      /* driveCurve(): tanh(k x) / tanh(k), k = 1 + 24 drive */
+static void drive_curve(splfm_t *s)      /* driveCurve(): tanh(k x) / tanh(k), k = 1 + 24 drive, as a table */
 {
     float k = 1.0f + s->p[SPLFM_DRIVE] * 24.0f;
+    uint32_t i;
     s->drive_k = k;
     s->drive_norm = (float)(1 / R_TANH((real)k));
+    for (i = 0; i <= SPLFM_DRIVE_N; i++) {
+        float x = (float)i * (2.0f / (float)SPLFM_DRIVE_N) - 1.0f;
+        s->drive_lut[i] = (float)R_TANH((real)(k * x)) * s->drive_norm;
+    }
 }
 
 void splfm_set(splfm_t *s, uint32_t id, float v)
@@ -463,43 +468,58 @@ static const float HB[16] = {
 
 static float shape(const splfm_t *s, float x)   /* the WaveShaper: its input clamped to its curve's [-1, 1] */
 {
-    x = clampf(x, -1.0f, 1.0f);
-    return (float)R_TANH((real)(s->drive_k * x)) * s->drive_norm;
+    float pos = (clampf(x, -1.0f, 1.0f) + 1.0f) * (0.5f * (float)SPLFM_DRIVE_N), fr;
+    int32_t i = (int32_t)pos;
+    if (i > (int32_t)SPLFM_DRIVE_N - 1)
+        i = (int32_t)SPLFM_DRIVE_N - 1;
+    fr = pos - (float)i;
+    return s->drive_lut[i] + (s->drive_lut[i + 1] - s->drive_lut[i]) * fr;
+}
+
+/* the half-band on 16 history values h[1..16] (h[16] the latest), by its symmetric pairs, written out (a loop of 8
+ * costs a third more on a single-issue CPU) */
+static float hb16(const float *h)
+{
+    return HB[0] * (h[16] + h[1]) + HB[1] * (h[15] + h[2]) + HB[2] * (h[14] + h[3]) + HB[3] * (h[13] + h[4]) +
+           HB[4] * (h[12] + h[5]) + HB[5] * (h[11] + h[6]) + HB[6] * (h[10] + h[7]) + HB[7] * (h[9] + h[8]);
 }
 
 static float drive(splfm_t *s, float x)
 {
-    /* up: y[2n] = 2 sum HB[m] x[n-m], y[2n+1] = x[n-7]; shape both; down: d = sum HB[m] w0[n-m] + 0.5 w1[n-8] */
-    float *xh = s->up_z, *w0 = s->dn_z, *w1 = s->dn_z + 16;
-    uint32_t i0 = s->up_i, m;
-    float y0 = 0.0f, y1, d = 0.0f;
-    xh[i0] = x;
-    for (m = 0; m < 16u; m++)
-        y0 += HB[m] * xh[(i0 - m) & 15u];
-    y0 *= 2.0f;
-    y1 = xh[(i0 - 7u) & 15u];
-    w0[i0] = shape(s, y0);
+    /* up: y[2n] = 2 sum HB[m] x[n-m], y[2n+1] = x[n-7]; shape both; down: d = sum HB[m] w0[n-m] + 0.5 w1[n-8].
+     * The half-band is symmetric (HB[m] = HB[15-m]): 8 multiplies a filter, on pairs. The 16 latest x are
+     * xh[i0+1 .. i0+16] (x[n-m] at xh[i0+16-m]); the same for w0 */
+    float *xh = s->up_z, *w0 = s->dn_z, *w1 = s->dn_z + 32;
+    uint32_t i0 = s->up_i;
+    float y0, y1, d;
+    xh[i0] = xh[i0 + 16u] = x;
+    y0 = 2.0f * hb16(xh + i0);
+    y1 = xh[i0 + 9u];
+    w0[i0] = w0[i0 + 16u] = shape(s, y0);
     w1[i0] = shape(s, y1);
-    for (m = 0; m < 16u; m++)
-        d += HB[m] * w0[(i0 - m) & 15u];
-    d += 0.5f * w1[(i0 - 8u) & 15u];
+    d = hb16(w0 + i0) + 0.5f * w1[(i0 - 8u) & 15u];
     s->up_i = (i0 + 1u) & 15u;
     return d;
 }
 
-static float dl_read(const int16_t *b, uint32_t len, uint32_t pos, float dt)   /* dt samples ago, linear */
+/* where to read dt samples ago (dt < len, so one wrap at most): the sample and the next, and between them */
+static void dl_at(uint32_t len, uint32_t pos, float dt, uint32_t *i0, uint32_t *i1, float *fr)
 {
     float r = (float)pos - dt;
-    int32_t i;
-    float fr;
-    while (r < 0.0f)
+    uint32_t i;
+    if (r < 0.0f)
         r += (float)len;
-    i = (int32_t)r;
-    fr = r - (float)i;
-    {
-        float a = b[i], c = b[(uint32_t)(i + 1) % len];
-        return (a + (c - a) * fr) * (1.0f / DL_SCALE);
-    }
+    i = (uint32_t)r;
+    if (i >= len)                        /* (r just under len rounds up to it) */
+        i = len - 1u;
+    *fr = r - (float)i;
+    *i0 = i;
+    *i1 = i + 1u < len ? i + 1u : 0u;
+}
+static float dl_read(const int16_t *b, uint32_t i0, uint32_t i1, float fr)
+{
+    float a = b[i0], c = b[i1];
+    return (a + (c - a) * fr) * (1.0f / DL_SCALE);
 }
 
 static int16_t dl_word(float v)
@@ -521,22 +541,28 @@ void splfm_fx(splfm_t *s, const float *mono, float *l, float *r, uint32_t n)
 {
     uint32_t i;
     float t_drive, t_dry, t_wet, t_fb, t_dt;
+    int settled;
     float cg = (float)(1 - R_EXP((real)(-1.0f / (0.02f * s->sr))));   /* setTargetAtTime: tau 20 ms, 50 ms */
     float ct = (float)(1 - R_EXP((real)(-1.0f / (0.05f * s->sr))));
     fx_targets(s, &t_drive, &t_dry, &t_wet, &t_fb, &t_dt);
+    settled = s->g_drive == t_drive && s->g_dry == t_dry && s->g_wet == t_wet && s->g_fb == t_fb && s->d_time == t_dt;
     for (i = 0; i < n; i++) {
-        float x, yl, yr, inl, inr;
-        glide(&s->g_drive, t_drive, cg);
-        glide(&s->g_dry, t_dry, cg);
-        glide(&s->g_wet, t_wet, cg);
-        glide(&s->g_fb, t_fb, cg);
-        glide(&s->d_time, t_dt, ct);
+        float x, yl, yr, inl, inr, fr;
+        uint32_t i0, i1;
+        if (!settled) {                  /* (once at their targets, the glides stay there: skipped) */
+            glide(&s->g_drive, t_drive, cg);
+            glide(&s->g_dry, t_dry, cg);
+            glide(&s->g_wet, t_wet, cg);
+            glide(&s->g_fb, t_fb, cg);
+            glide(&s->d_time, t_dt, ct);
+        }
         x = mono[i];
         FLUSH(x);
         x = drive(s, x) * s->g_drive;
         /* the ping-pong: send -> L; L -> fb -> R; R -> fb -> L */
-        yl = dl_read(s->dl, s->dlen, s->dpos, s->d_time);
-        yr = dl_read(s->dr, s->dlen, s->dpos, s->d_time);
+        dl_at(s->dlen, s->dpos, s->d_time, &i0, &i1, &fr);   /* (one position for both channels) */
+        yl = dl_read(s->dl, i0, i1, fr);
+        yr = dl_read(s->dr, i0, i1, fr);
         inl = x + s->g_fb * yr;
         inr = s->g_fb * yl;
         s->dl[s->dpos] = dl_word(inl);
@@ -545,9 +571,14 @@ void splfm_fx(splfm_t *s, const float *mono, float *l, float *r, uint32_t n)
         l[i] = (x * s->g_dry + yl * s->g_wet) * s->out_gain;
         r[i] = (x * s->g_dry + yr * s->g_wet) * s->out_gain;
     }
-    for (i = 0; i < 16u; i++)            /* the oversampler's state: never non-finite */
-        if (bad(s->up_z[i]) || bad(s->dn_z[i]) || bad(s->dn_z[i + 16u]))
-            s->up_z[i] = s->dn_z[i] = s->dn_z[i + 16u] = 0.0f;
+    for (i = 0; i < 48u; i++)            /* the oversampler's state: never non-finite */
+        if ((i < 32u && bad(s->up_z[i])) || bad(s->dn_z[i])) {
+            for (i = 0; i < 32u; i++)
+                s->up_z[i] = 0.0f;
+            for (i = 0; i < 48u; i++)
+                s->dn_z[i] = 0.0f;
+            break;
+        }
 }
 
 void splfm_process(splfm_t *s, float *l, float *r, uint32_t n)
