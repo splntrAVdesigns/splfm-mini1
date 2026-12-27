@@ -929,8 +929,8 @@ static void ui_draw(int live)
 
 
 /* ------------------------------------------------------------------ intro --- */
-/* the first 3.6 s after the boot screen: a scope trace draws across, turns into an FM wave, splinters (SPLNTR) and
- * the shards give way to the SPLFM wordmark, over a loading bar. Black to graphite, SPLNTR cyan and white (the
+/* the first 3.6 s after the boot screen: a scope trace draws across, breathes, then flattens into the rule under
+ * the SPLFM-MINI1 wordmark, over a loading bar. Black to graphite, SPLNTR cyan and white (the
  * brand's). The sound is up from the start: the keys play over it, and a button or a knob ends it */
 #define INTRO_MS 3600u
 #define C_INK RGB(34, 211, 238)          /* SPLNTR cyan */
@@ -948,23 +948,24 @@ static uint16_t ink_mix(uint16_t c, uint32_t a, int32_t y)   /* c over the backg
     return (uint16_t)((r >> 8) << 11 | (g >> 8) << 5 | (bl >> 8));
 }
 static float smooth01(float x) { x = fm_clampf(x, 0.0f, 1.0f); return x * x * (3.0f - 2.0f * x); }
-static uint32_t ihash(uint32_t x) { x ^= x >> 16; x *= 0x7FEB352Du; x ^= x >> 15; x *= 0x846CA68Bu; x ^= x >> 16; return x; }
 
-/* the wave at x (0..1) and time t: a line, then FM growing in it */
-static float intro_wave(float x, float t)
+/* the trace at x (0..1), time t: two calm cycles with a little FM breathing in them; its height falls to nothing as
+ * it settles into the title's rule */
+static float intro_wave(float x, float t, float amp)
 {
-    float idx = smooth01((t - 0.7f) / 1.0f) * 2.6f, amp = 4.0f + smooth01((t - 0.6f) / 1.0f) * 26.0f;
-    float env = fm_sinf(3.14159265f * x);  /* (pinned at both ends) */
-    return fm_sinf(6.2831853f * (3.0f * x - t * 0.8f) + idx * fm_sinf(6.2831853f * (6.0f * x + t * 0.5f))) * amp * env;
+    float idx = 0.45f + 0.35f * fm_sinf(t * 2.2f);
+    return fm_sinf(6.2831853f * (2.0f * x - t * 0.35f) + idx * fm_sinf(6.2831853f * (4.0f * x + t * 0.2f))) * amp *
+           fm_sinf(3.14159265f * x);     /* (pinned at both ends) */
 }
 
 static void intro_scene(int32_t y0, int32_t h, uint32_t ms)
 {
+    static const uint8_t GLOW[5] = {28, 80, 255, 80, 28};   /* a soft line: its rows above and below, faded */
     float t = (float)ms / 1000.0f;
-    int32_t y, i, cy = 104;
-    float draw = smooth01(t / 0.7f);     /* the trace's head, across in 0.7 s */
-    float split = smooth01((t - 1.75f) / 0.75f);   /* the splinter, 1.75 .. 2.5 s */
-    float word = smooth01((t - 2.05f) / 0.6f);     /* the wordmark, from 2.05 s */
+    int32_t y, i, cy = 116;              /* (the rule's row: where the trace comes to rest) */
+    float draw = smooth01(t / 0.9f);     /* the trace's head, across in 0.9 s */
+    float settle = smooth01((t - 1.5f) / 0.8f);    /* 1.5 .. 2.3 s: flat, and in to the rule's width */
+    float word = smooth01((t - 1.9f) / 0.6f);      /* the wordmark, from 1.9 s */
     cv_begin(240, (uint32_t)h, C_BG);
     for (y = 0; y < h; y++)
         cv_rect(0, y, 240, 1, intro_bg(y0 + y));
@@ -973,40 +974,33 @@ static void intro_scene(int32_t y0, int32_t h, uint32_t ms)
         if (i < 4)
             cv_rect(0, 40 + i * 32 - y0, 240, 1, ink_mix(C_INK, 14u, 104));
     }
-    if (split < 1.0f) {                  /* the trace, whole, then in pieces flying apart */
-        int32_t n = (int32_t)(draw * 200.0f), k;
-        for (k = 0; k < 24; k++) {       /* 24 shards of the 200-point line */
-            uint32_t hsh = ihash((uint32_t)k * 2654435761u + 7u);
-            float ang = (float)(hsh & 1023u) / 1023.0f * 6.2831853f, sp = 30.0f + (float)((hsh >> 10) & 127u);
-            float dx = fm_cosf(ang) * sp * split * split, dy = fm_sinf(ang) * sp * split * split - 40.0f * split * split;
-            uint32_t a = (uint32_t)(256.0f * (1.0f - split));
-            int32_t j0 = k * 200 / 24, j1 = (k + 1) * 200 / 24, j, px = 0, py = 0;
-            for (j = j0; j <= j1 && j < n; j++) {
-                float x = (float)j / 199.0f;
-                int32_t sx = 20 + (int32_t)(x * 200.0f + dx), sy = cy + (int32_t)(intro_wave(x, t) + dy) - y0;
-                if (j > j0) {
-                    cv_line(px, py - 1, sx, sy - 1, ink_mix(C_INK, a / 3u, cy));   /* the glow */
-                    cv_line(px, py + 1, sx, sy + 1, ink_mix(C_INK, a / 3u, cy));
-                    cv_line(px, py, sx, sy, ink_mix(split > 0.0f ? C_INK : white_mix(C_INK), a, cy));
+    {                                    /* the trace: drawn in, breathing, then settled into the rule */
+        float amp = 20.0f * (1.0f - settle), half = 100.0f - 25.0f * settle;   /* (200 px wide down to the rule's 150) */
+        int32_t n = (int32_t)(draw * 240.0f), j, k, px = 0, py = 0;
+        for (j = 0; j <= n && j < 240; j++) {
+            float x = (float)j / 239.0f;
+            int32_t sx = 120 + (int32_t)((x * 2.0f - 1.0f) * half), sy = cy + (int32_t)(intro_wave(x, t, amp) + 0.5f) - y0;
+            if (j)
+                for (k = 0; k < 5; k++) {
+                    uint16_t c = k == 2 ? (settle < 1.0f ? white_mix(C_INK) : C_INK) : ink_mix(C_INK, GLOW[k], cy);
+                    cv_line(px, py + k - 2, sx, sy + k - 2, c);
                 }
-                px = sx, py = sy;
-            }
+            px = sx, py = sy;
         }
-        if (n > 0 && n < 200 && split <= 0.0f) {   /* the drawing head: a bright dot */
-            float x = (float)n / 199.0f;
-            int32_t sx = 20 + (int32_t)(x * 200.0f), sy = cy + (int32_t)intro_wave(x, t) - y0;
-            cv_rect(sx - 2, sy - 2, 5, 5, ink_mix(C_INK, 120u, cy));
-            cv_rect(sx - 1, sy - 1, 3, 3, C_TXT);
+        if (n > 0 && n < 240) {          /* the drawing head: a bright point in a halo */
+            cv_rect(px - 3, py - 3, 7, 7, ink_mix(C_INK, 60u, cy));
+            cv_rect(px - 2, py - 2, 5, 5, ink_mix(C_INK, 140u, cy));
+            cv_rect(px - 1, py - 1, 3, 3, C_TXT);
         }
     }
-    if (word > 0.0f) {                   /* SPLFM, white, with a cyan rule growing from the middle */
-        uint32_t a = (uint32_t)(word * 256.0f);
-        int32_t w = text_w(&FONT_L, "SPLFM"), rw = (int32_t)(word * 150.0f);
-        cv_text((240 - w) / 2, 78 - y0 + (int32_t)((1.0f - word) * 10.0f), &FONT_L, "SPLFM", ink_mix(C_TXT, a > 255u ? 255u : a, 92));
-        cv_rect(120 - rw / 2, 116 - y0, rw, 2, C_INK);
-        if (t > 2.4f) {
-            uint32_t b = (uint32_t)(smooth01((t - 2.4f) / 0.5f) * 255.0f);
-            const char *tag = "WAVETABLE + FM  BY SPLNTR";
+    if (word > 0.0f) {                   /* SPLFM-MINI1, white, rising in over the rule */
+        uint32_t a = (uint32_t)(word * 255.0f);
+        const char *title = "SPLFM-MINI1";
+        int32_t w = text_w(&FONT_L, title);
+        cv_text((240 - w) / 2, 78 - y0 + (int32_t)((1.0f - word) * 8.0f), &FONT_L, title, ink_mix(C_TXT, a, 92));
+        if (t > 2.3f) {
+            uint32_t b = (uint32_t)(smooth01((t - 2.3f) / 0.5f) * 255.0f);
+            const char *tag = "FM WAVETABLE SYNTH BY SPLNTR";
             cv_text((240 - text_w(&FONT_XS, tag)) / 2, 124 - y0, &FONT_XS, tag, ink_mix(C_INK, b, 130));
         }
     }
