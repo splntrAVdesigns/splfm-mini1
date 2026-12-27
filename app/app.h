@@ -10,6 +10,8 @@
 
 #define APP_NAME "SPLFM"
 #define APP_SPLASH_RGB RGB(34, 211, 238)   /* SPLNTR cyan #22D3EE */
+#define APP_SPLASH                        /* app_splash: the boot screen is the intro's first frame (app.c) */
+void app_splash(void);
 #define APP_BLOCK 256u                   /* frames per audio block: 5.8 ms at 44.1 kHz */
 #define APP_TOUCH                        /* velocity and pressure from the keys (lib/touch.h) */
 #define APP_BTDEV                        /* Bluetooth MIDI devices (lib/btdev.h) */

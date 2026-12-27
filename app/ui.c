@@ -104,7 +104,8 @@ static struct {
     float bars[28];
     float scope_gain;
     uint32_t live_at;                    /* the last redraw of a moving display */
-} pg = {PG_PLAY, PG_OSC, 0, 0, {0}, -1, 0, {{0}}, {0}, 8.0f, 0};
+    uint32_t intro, intro_t0;            /* the intro plays (1), since when */
+} pg = {PG_PLAY, PG_OSC, 0, 0, {0}, -1, 0, {{0}}, {0}, 8.0f, 0, 0, 0};
 
 static void patch_from_preset(void)
 {
@@ -926,6 +927,113 @@ static void ui_draw(int live)
     draw_display(now);
 }
 
+
+/* ------------------------------------------------------------------ intro --- */
+/* the first 3.6 s after the boot screen: a scope trace draws across, turns into an FM wave, splinters (SPLNTR) and
+ * the shards give way to the SPLFM wordmark, over a loading bar. Black to graphite, SPLNTR cyan and white (the
+ * brand's). The sound is up from the start: the keys play over it, and a button or a knob ends it */
+#define INTRO_MS 3600u
+#define C_INK RGB(34, 211, 238)          /* SPLNTR cyan */
+static uint16_t intro_bg(int32_t y)      /* black at the top to graphite at the bottom */
+{
+    uint32_t t = (uint32_t)clamp(y, 0, 239);
+    return mix565(5u + t * 21u / 239u, 6u + t * 23u / 239u, 8u + t * 26u / 239u);
+}
+static uint16_t ink_mix(uint16_t c, uint32_t a, int32_t y)   /* c over the background at y, a of 256 */
+{
+    uint16_t b = intro_bg(y);
+    uint32_t r = ((c >> 11) & 31u) * a + ((b >> 11) & 31u) * (256u - a);
+    uint32_t g = ((c >> 5) & 63u) * a + ((b >> 5) & 63u) * (256u - a);
+    uint32_t bl = (c & 31u) * a + (b & 31u) * (256u - a);
+    return (uint16_t)((r >> 8) << 11 | (g >> 8) << 5 | (bl >> 8));
+}
+static float smooth01(float x) { x = fm_clampf(x, 0.0f, 1.0f); return x * x * (3.0f - 2.0f * x); }
+static uint32_t ihash(uint32_t x) { x ^= x >> 16; x *= 0x7FEB352Du; x ^= x >> 15; x *= 0x846CA68Bu; x ^= x >> 16; return x; }
+
+/* the wave at x (0..1) and time t: a line, then FM growing in it */
+static float intro_wave(float x, float t)
+{
+    float idx = smooth01((t - 0.7f) / 1.0f) * 2.6f, amp = 4.0f + smooth01((t - 0.6f) / 1.0f) * 26.0f;
+    float env = fm_sinf(3.14159265f * x);  /* (pinned at both ends) */
+    return fm_sinf(6.2831853f * (3.0f * x - t * 0.8f) + idx * fm_sinf(6.2831853f * (6.0f * x + t * 0.5f))) * amp * env;
+}
+
+static void intro_scene(int32_t y0, int32_t h, uint32_t ms)
+{
+    float t = (float)ms / 1000.0f;
+    int32_t y, i, cy = 104;
+    float draw = smooth01(t / 0.7f);     /* the trace's head, across in 0.7 s */
+    float split = smooth01((t - 1.75f) / 0.75f);   /* the splinter, 1.75 .. 2.5 s */
+    float word = smooth01((t - 2.05f) / 0.6f);     /* the wordmark, from 2.05 s */
+    cv_begin(240, (uint32_t)h, C_BG);
+    for (y = 0; y < h; y++)
+        cv_rect(0, y, 240, 1, intro_bg(y0 + y));
+    for (i = 1; i < 6; i++) {            /* a faint scope grid */
+        cv_rect(i * 40, 40 - y0, 1, 128, ink_mix(C_INK, 14u, 104));
+        if (i < 4)
+            cv_rect(0, 40 + i * 32 - y0, 240, 1, ink_mix(C_INK, 14u, 104));
+    }
+    if (split < 1.0f) {                  /* the trace, whole, then in pieces flying apart */
+        int32_t n = (int32_t)(draw * 200.0f), k;
+        for (k = 0; k < 24; k++) {       /* 24 shards of the 200-point line */
+            uint32_t hsh = ihash((uint32_t)k * 2654435761u + 7u);
+            float ang = (float)(hsh & 1023u) / 1023.0f * 6.2831853f, sp = 30.0f + (float)((hsh >> 10) & 127u);
+            float dx = fm_cosf(ang) * sp * split * split, dy = fm_sinf(ang) * sp * split * split - 40.0f * split * split;
+            uint32_t a = (uint32_t)(256.0f * (1.0f - split));
+            int32_t j0 = k * 200 / 24, j1 = (k + 1) * 200 / 24, j, px = 0, py = 0;
+            for (j = j0; j <= j1 && j < n; j++) {
+                float x = (float)j / 199.0f;
+                int32_t sx = 20 + (int32_t)(x * 200.0f + dx), sy = cy + (int32_t)(intro_wave(x, t) + dy) - y0;
+                if (j > j0) {
+                    cv_line(px, py - 1, sx, sy - 1, ink_mix(C_INK, a / 3u, cy));   /* the glow */
+                    cv_line(px, py + 1, sx, sy + 1, ink_mix(C_INK, a / 3u, cy));
+                    cv_line(px, py, sx, sy, ink_mix(split > 0.0f ? C_INK : white_mix(C_INK), a, cy));
+                }
+                px = sx, py = sy;
+            }
+        }
+        if (n > 0 && n < 200 && split <= 0.0f) {   /* the drawing head: a bright dot */
+            float x = (float)n / 199.0f;
+            int32_t sx = 20 + (int32_t)(x * 200.0f), sy = cy + (int32_t)intro_wave(x, t) - y0;
+            cv_rect(sx - 2, sy - 2, 5, 5, ink_mix(C_INK, 120u, cy));
+            cv_rect(sx - 1, sy - 1, 3, 3, C_TXT);
+        }
+    }
+    if (word > 0.0f) {                   /* SPLFM, white, with a cyan rule growing from the middle */
+        uint32_t a = (uint32_t)(word * 256.0f);
+        int32_t w = text_w(&FONT_L, "SPLFM"), rw = (int32_t)(word * 150.0f);
+        cv_text((240 - w) / 2, 78 - y0 + (int32_t)((1.0f - word) * 10.0f), &FONT_L, "SPLFM", ink_mix(C_TXT, a > 255u ? 255u : a, 92));
+        cv_rect(120 - rw / 2, 116 - y0, rw, 2, C_INK);
+        if (t > 2.4f) {
+            uint32_t b = (uint32_t)(smooth01((t - 2.4f) / 0.5f) * 255.0f);
+            const char *tag = "WAVETABLE + FM  BY SPLNTR";
+            cv_text((240 - text_w(&FONT_XS, tag)) / 2, 124 - y0, &FONT_XS, tag, ink_mix(C_INK, b, 130));
+        }
+    }
+    if (t > 2.3f) {                      /* a spectrum pulsing under it */
+        for (i = 0; i < 20; i++) {
+            float lv = 0.5f + 0.5f * fm_sinf(t * 7.0f + (float)i * 0.9f) * fm_sinf(t * 3.1f + (float)i * 0.37f);
+            int32_t bh = 2 + (int32_t)(lv * smooth01((t - 2.3f) / 0.5f) * 22.0f * (1.0f - (float)i / 26.0f));
+            cv_rect(40 + i * 8, 172 - bh - y0, 6, bh, ink_mix(C_INK, 90u + (uint32_t)(i * 6), 160));
+        }
+    }
+    {                                    /* the loading bar, the whole intro long */
+        float f = fm_clampf((float)ms / (float)(INTRO_MS - 200u), 0.0f, 1.0f);
+        const char *lb = f < 1.0f ? "LOADING" : "READY";
+        cv_rect(40, 200 - y0, 160, 2, ink_mix(C_INK, 40u, 200));
+        cv_rect(40, 200 - y0, (int32_t)(f * 160.0f), 2, C_INK);
+        cv_text((240 - text_w(&FONT_XS, lb)) / 2, 206 - y0, &FONT_XS, lb, C_LBL);
+    }
+}
+
+static void draw_intro(uint32_t ms)      /* the whole screen, in two strips */
+{
+    intro_scene(0, 144, ms);
+    cv_blit(0, 0);
+    intro_scene(144, 96, ms);
+    cv_blit(0, 144);
+}
+
 static int ui_live(void)                 /* a display that moves by itself: redrawn about 30 times a second */
 {
     return pg.page == PG_PLAY || pg.page == PG_LFO || pg.page == PG_VOICE;
@@ -939,6 +1047,8 @@ static void ui_init(void)              /* (every start: the host simulator's reb
     pg.view = 0;
     pg.detail = 0;
     pg.flash_id = -1;
+    pg.intro = 1;
+    pg.intro_t0 = plat_ms();
     for (i = 0; i < 512u; i++)
         hann[i] = 0.5f - 0.5f * fm_cosf(6.2831853f * (float)i / 511.0f);
     palette_build(set.palette);

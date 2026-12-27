@@ -38,7 +38,8 @@ can recover an FM-1 that doesn't start, too. For details, see felucca-bsp's `too
 
 ## 2. The screen
 
-SPLFM starts on the **Play view** (above): the preset's name, the note you play, a live oscilloscope of the sound
+SPLFM starts with a short intro (3.6 s): a scope trace draws across, turns into an FM wave, splinters, and gives
+way to the SPLFM wordmark. The keys play over it, and any button or knob ends it. Then the **Play view** (above): the preset's name, the note you play, a live oscilloscope of the sound
 (two cycles of the note, so it stands still) and a spectrum strip. It's the view for playing once the sound is set.
 
 The **pages** are the Lab's five tabs. Each has the Lab's display on top, the four knobs K1 to K4 under it, and the

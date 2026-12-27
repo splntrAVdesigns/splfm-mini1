@@ -418,6 +418,8 @@ static void input(void)
         uint32_t bit = 1u << k;
         if (!(btn & bit) || (ui.btn & bit))
             continue;
+        if (pg.intro)                        /* a button ends the intro (and does what it does) */
+            pg.intro = 0, ui.redraw = 1;
         if (k == B_OCTDN)
             octave_step(-1);
         else if (k == B_OCTUP)
@@ -454,6 +456,8 @@ static void input(void)
         char t[12];
         if ((e = plat_enc((int)k)) == 0)
             continue;
+        if (pg.intro)                        /* so does a knob */
+            pg.intro = 0;
         ui.turns[k] += e;
         ui.turned_at[k] = plat_ms();
         ui.redraw = 1;
@@ -488,9 +492,11 @@ void app_ui_init(void)
 {
     touch_on(1);                             /* velocity and pressure: the keys' readings on */
     ui_init();
-    lcd_fill(0, 0, 240, 240, C_BG);
+    draw_intro(0);                           /* (the intro's first frame: the boot screen's, app_splash) */
     ui.redraw = 1;
 }
+
+void app_splash(void) { draw_intro(0); }   /* the boot screen: SPLNTR black, not the platform's paper */
 
 void app_frame(void)
 {
@@ -545,6 +551,18 @@ void app_frame(void)
         pg.flash_until = 0;
         ui.redraw = 1;
     }
+    if (pg.intro) {                          /* the intro: its own frames, about 30 a second, until it ends */
+        if (now - pg.intro_t0 < INTRO_MS) {
+            if (now - pg.live_at >= 33u) {
+                pg.live_at = now;
+                draw_intro(now - pg.intro_t0);
+            }
+            ui.redraw = 0;
+            return;
+        }
+        pg.intro = 0;
+        ui.redraw = 1;
+    }
     if (ui.redraw) {
         ui.redraw = 0;
         pg.live_at = now;
@@ -590,6 +608,8 @@ int app_expect(const char *what, int *got)
         *got = ui.prs[ui.last_key];
     else if (!strcmp(what, "page"))      /* ui.c PG_*: 0 the Play view, 1 OSC .. 5 FX, 6 VOICE */
         *got = pg.page;
+    else if (!strcmp(what, "intro"))     /* the intro plays */
+        *got = (int)pg.intro;
     else if (!strcmp(what, "palette"))
         *got = set.palette;
     else if (!strcmp(what, "view"))
