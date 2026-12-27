@@ -334,6 +334,7 @@ const splfm_param_t SPLFM_PARAMS[SPLFM_NPARAM] = {
     {"lfoSync", 0, SPLFM_NSYNC - 1, 0, 1}, {"lfo2Rate", 0.05f, 20, 1, 0}, {"lfo2Shape", 0, 3, 0, 1},
     {"lfo2Sync", 0, SPLFM_NSYNC - 1, 0, 1}, {"lfo2Mode", 0, 1, 0, 1}, {"lfo2Dest", 0, SPLFM_NMT - 1, SPLFM_MT_CUTOFF, 1},
     {"lfo2Amt", -1, 1, 0, 0},         {"bpm", 40, 240, 120, 1},
+    {"glideMode", 0, 2, 0, 1},        {"glideTime", 0.005f, 2, 0.1f, 0},
 };
 const char *const SPLFM_MT_NAMES[SPLFM_NMT] = {"PITCH", "WT POS", "FM AMT", "FM FB", "CUTOFF",
                                                "RES",   "LEVEL",  "WARP",   "SUB",   "NOISE"};
@@ -479,8 +480,19 @@ static uint32_t urand(splfm_t *s)        /* the unison copies' start phases (not
 }
 
 static real l2rnd(splfm_t *s);
-static void trigger(splfm_t *s, splfm_voice_t *v, int32_t n, float vel, int retrigger)
+static void trigger(splfm_t *s, splfm_voice_t *v, int32_t n, float vel, int retrigger, int legato)
 {
+    /* glide: from the last note's pitch, where it is now (a glide cut short goes on from where it got to) */
+    int32_t gm = iround(s->p[SPLFM_GLIDE_MODE]);
+    real gs = 0;
+    if (gm > 0 && s->gl_have && (gm == 1 || legato)) {
+        const splfm_voice_t *pv = &s->v[s->last % SPLFM_MAX_VOICES];
+        gs = (real)(pv->note - n) + pv->gsemi;
+        if (bad(gs) || gs > 127 || gs < -127)
+            gs = 0;
+    }
+    v->gsemi = gs;
+    s->gl_have = 1;
     v->note = n;
     v->vel = vel;
     s->note = n;
@@ -553,7 +565,7 @@ void splfm_note_on(splfm_t *s, int32_t note, float vel)
     vel = bad(vel) ? 1.0f : clampf(vel, 0, 1);
     if (mode == 0) {
         splfm_voice_t *v = &s->v[0];
-        trigger(s, v, note, vel, v->stage == 0 || v->stage == 3 || s->p[SPLFM_RETRIG] >= 0.5f);
+        trigger(s, v, note, vel, v->stage == 0 || v->stage == 3 || s->p[SPLFM_RETRIG] >= 0.5f, s->nheld > 1u);
         v->gate = 1;
         v->age = ++s->clock;
     } else {
@@ -561,7 +573,7 @@ void splfm_note_on(splfm_t *s, int32_t note, float vel)
         if (v->env < K(0.0001))          /* a fresh voice starts on its pitch (MONO glides there, as the website) */
             v->freq = 440 * R_EXP2(((real)(note - 69) + (real)s->p[SPLFM_SEMI] + (real)s->p[SPLFM_OCTAVE] * 12 +
                                     s->s_fine / 100 + (real)s->bend) / 12);
-        trigger(s, v, note, vel, 1);
+        trigger(s, v, note, vel, 1, s->nheld > 1u);
         v->gate = 1;
         v->age = ++s->clock;
     }
@@ -577,7 +589,7 @@ void splfm_note_off(splfm_t *s, int32_t note)
             if (v->stage != 0)
                 v->stage = 3;
         } else if (note == v->note) {
-            trigger(s, v, s->held[s->nheld - 1u], v->vel, 0);   /* back to the note held before: legato */
+            trigger(s, v, s->held[s->nheld - 1u], v->vel, 0, 1);   /* back to the note held before: legato */
         }
     } else {
         uint32_t i;
@@ -1002,7 +1014,7 @@ static void voice_one(splfm_t *s, splfm_voice_t *v, const span_t *c, float *mid,
     const splfm_wt_t *tA, *tB;
     subn_t sn;
     semis = (real)(v->note - 69) + (real)p[SPLFM_SEMI] + (real)p[SPLFM_OCTAVE] * 12 + s->s_fine / 100 + (real)s->bend +
-            c->lfo_pitch + c->mod_pitch;
+            c->lfo_pitch + c->mod_pitch + v->gsemi;
     target = 440 * R_EXP2(semis / 12);
     v->freq += (target - v->freq) * K(0.5);
     f = v->freq;
@@ -1134,7 +1146,7 @@ void splfm_voice_render(splfm_t *s, float *out, uint32_t n)   /* render(): one s
     const float *p = s->p;
     uint32_t i, k;
     int32_t dest, shape, ri, first = 1;
-    real lfo_now, lfo_raw, fc, wt, l2_g;
+    real lfo_now, lfo_raw, fc, wt, l2_g, gdec;
     pinc_t lfo_inc, l2_inc;
     int32_t l2_shape, l2_freemode;
     span_t c;
@@ -1262,6 +1274,7 @@ void splfm_voice_render(splfm_t *s, float *out, uint32_t n)   /* render(): one s
     m.dec = R_EXP(-4 * (real)n / maxr(1, (real)p[SPLFM_MENV_DECAY] * sr));
     m.rel = R_EXP(-4 * (real)n / maxr(1, (real)p[SPLFM_MENV_RELEASE] * sr));
     m.sus = p[SPLFM_MENV_SUSTAIN];
+    gdec = R_EXP(-4 * (real)n / maxr(1, (real)p[SPLFM_GLIDE_TIME] * sr));
     l2_shape = iround(p[SPLFM_LFO2_SHAPE]);
     l2_freemode = iround(p[SPLFM_LFO2_MODE]) == 1;   /* FREE: one LFO 2 for all */
     l2_inc = PINC((real)lfo_hz(s, SPLFM_LFO2_RATE, SPLFM_LFO2_SYNC) / sr);
@@ -1282,6 +1295,11 @@ void splfm_voice_render(splfm_t *s, float *out, uint32_t n)   /* render(): one s
             voice_one(s, v, &c, out, side, n, first);
             if (moved)
                 vp_swap(&sv, &c, 0);
+            if (v->gsemi != 0) {         /* the glide on its way */
+                v->gsemi *= gdec;
+                if (v->gsemi < K(1e-4) && v->gsemi > -K(1e-4))
+                    v->gsemi = 0;
+            }
             first = 0;
         }
     {                                    /* a table change: down 5 ms, wait for the host's build, back up 10 ms */

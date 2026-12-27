@@ -35,6 +35,17 @@ expect table 0
 tap SEL
 wait 30
 expect page 2
+# glide on the FM page's switches: SELECT the mode, ALGO the time
+turn SELECT 2
+wait 30
+expect param78 2000
+expect engine78 2000
+turn ALGO 20
+wait 30
+expect engine79 331
+turn SELECT 1
+wait 30
+expect param78 0
 shot ui-fm.png
 tap ENV
 wait 30

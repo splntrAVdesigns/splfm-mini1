@@ -18,8 +18,13 @@ turn ALGO -1
 turn SELECT -7
 wait 200
 tap SEL
+wait 30
+turn SELECT 1
+turn ALGO 15
 wait 60
 shot screen-fm.png
+turn SELECT -1
+turn ALGO -15
 tap ENV
 wait 60
 shot screen-env.png

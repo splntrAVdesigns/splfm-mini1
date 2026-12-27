@@ -48,7 +48,7 @@ page's two switches on SELECT and ALGO.
 | Page | Button | Display | K1 – K4 | SELECT · ALGO |
 | --- | --- | --- | --- | --- |
 | OSC | EDIT | The table's frames, the frame WT POS picks lit in front (warped as it sounds) | WT pos, semi, fine, level | Table · warp |
-| FM | SEL | The modulator (dotted) bending the carrier | Ratio, amount, feedback, op env | – |
+| FM | SEL | The modulator (dotted) bending the carrier | Ratio, amount, feedback, op env | Glide mode · glide time |
 | ENV | ENV | The amp envelope's curve | Attack, decay, sustain, release | Retrigger · – |
 | LFO | LFO | The LFO's waveform, a dot moving at its rate, and its note value when synced | Rate, amount, sync, BPM | Destination · shape |
 | LFO 2 | LFO twice | LFO 2's waveform and where it is (the latest note's, in RETRIG), its note value when synced, and its route | Rate, sync, shape, mode | Target · amount |
@@ -111,6 +111,13 @@ The warp's amount is K4 on the VOICE page.
   - **RETRIG** (the default) gives each note its own LFO 2, starting from the top at its note-on, so every note's wobble begins the same way.
   - **FREE** runs one LFO 2 for all the notes, which keeps running between notes.
 - **MATRIX** (LFO three times) has 8 slots. SELECT picks the slot; K1 is its **SOURCE** (OFF, MOD ENV, LFO 1 or LFO 2), K2 its **TARGET** and K3 its **AMOUNT**. The LFOs here are at full depth: LFO 1's own AMOUNT is only for its own destination.
+
+**Glide.** The FM page's switches set it: **GLIDE** (SELECT) and **TIME** (ALGO, 5 ms to 2 s). A gliding note starts at the pitch of the last note played and slides to its own.
+- **OFF** (every preset's): no glide.
+- **ALWAYS**: every note glides.
+- **LEGATO**: only notes played while another key is still held glide, so you choose by how you play. Detached notes start on their own pitch.
+- It works in every voice mode. In POLY and ECO each new note glides from the last note played, while the notes already sounding stay where they are.
+- Most of the way there takes the glide time; a glide cut short by the next note goes on from where it got to.
 
 **Tempo sync.** Both LFOs can follow a tempo. **SYNC** (LFO 1's K3, LFO 2's K2) picks a note value from 1/32 to 4 bars, with dotted (D) and triplet (T) values; at OFF the RATE knob sets the speed, and while synced RATE shows SYNC. The tempo is the patch's **BPM** (LFO 1's K4, 40 to 240, saved with the sound). From F4 an incoming MIDI clock will set it. The LFOs keep their own phase: they run at the tempo, not yet in step with a sequencer's beat.
 
