@@ -25,7 +25,12 @@ static float frand(void) { lcg = lcg * 1664525u + 1013904223u; return (float)(lc
 static float nan_f(void) { union { float f; uint32_t u; } b; b.u = 0x7FC00000u; return b.f; }
 static float inf_f(void) { union { float f; uint32_t u; } b; b.u = 0x7F800000u; return b.f; }
 
-static void fresh(void) { splfm_init(&s, SR, wt, pool.d[0], pool.d[1]); }
+static int16_t rvb[SPLFM_REVERB_LEN(48000)];
+static void fresh(void)
+{
+    splfm_init(&s, SR, wt, pool.d[0], pool.d[1]);
+    splfm_reverb_mem(&s, rvb, SPLFM_REVERB_LEN(48000));
+}
 
 static void test_tables(void)
 {
@@ -868,6 +873,126 @@ static void test_glide(void)
     }
 }
 
+/* chorus, reverb, OTT and the synced delay (through splfm_process: after the fx) */
+static double energy(const float *x, uint32_t n)
+{
+    double e = 0;
+    uint32_t i;
+    for (i = 0; i < n; i++)
+        e += (double)x[i] * x[i];
+    return e;
+}
+static void fx_patch(void)
+{
+    saw_patch(4000);
+    splfm_set(&s, SPLFM_MIX, 0);         /* (the delay out of the way) */
+    splfm_set(&s, SPLFM_RELEASE, 0.01f);
+}
+static void test_fx(void)
+{
+    static float l[44100], r[44100], l2[44100], r2[44100];
+    double e0, e1;
+    uint32_t i, k;
+
+    /* chorus: a mono patch comes out wide; off, left and right are the same to the bit */
+    for (k = 0; k < 2; k++) {
+        fx_patch();
+        splfm_set(&s, SPLFM_CHORUS_MIX, k ? 1.0f : 0.0f);
+        splfm_note_on(&s, 57, 1);
+        splfm_process(&s, l, r, 22016);
+        for (i = 0; i < 22016u; i++)
+            l2[i] = l[i] - r[i];
+        e0 = energy(l2 + 16384, 4096), e1 = energy(l + 16384, 4096);   /* (the delay's wet faded out by then) */
+        if (k)
+            CHECK(e0 > 0.02 * e1, "chorus: no width (side %g of %g)", e0, e1);
+        else
+            CHECK(e0 < 1e-12 * e1, "chorus off: left and right differ (%g of %g)", e0, e1);
+    }
+
+    /* reverb: a short note leaves a tail; without it, silence */
+    for (k = 0; k < 2; k++) {
+        fx_patch();
+        splfm_set(&s, SPLFM_REVERB_MIX, k ? 0.8f : 0.0f);
+        splfm_set(&s, SPLFM_REVERB_SIZE, 0.7f);
+        splfm_note_on(&s, 60, 1);
+        splfm_process(&s, l, r, 4096);
+        splfm_note_off(&s, 60);
+        splfm_process(&s, l, r, 44032);
+        e0 = energy(l + 22016, 8192) + energy(r + 22016, 8192);
+        if (k) {
+            CHECK(e0 > 1e-3, "reverb: no tail half a second on (%g)", e0);
+            for (i = 0; i < 44032u; i++)
+                l2[i] = l[i] - r[i];
+            CHECK(energy(l2 + 8192, 16384) > 0.1 * energy(l + 8192, 16384), "reverb: its tail is not stereo");
+        } else {
+            CHECK(e0 < 1e-12, "reverb off: a tail (%g)", e0);
+        }
+    }
+    /* the largest size: bounded, and it dies away */
+    fx_patch();
+    splfm_set(&s, SPLFM_REVERB_MIX, 1);
+    splfm_set(&s, SPLFM_REVERB_SIZE, 1);
+    for (k = 0; k < 4; k++)
+        splfm_note_on(&s, 48 + 5 * (int32_t)k, 1);
+    splfm_process(&s, l, r, 22016);
+    splfm_all_off(&s);
+    {
+        float peak = 0;
+        double first = 0, last = 0;
+        for (k = 0; k < 16; k++) {
+            splfm_process(&s, l, r, 44032);
+            for (i = 0; i < 44032u; i++) {
+                CHECK(is_finite(l[i]) && is_finite(r[i]), "reverb: non-finite at second %u", k);
+                if (fabsf(l[i]) > peak) peak = fabsf(l[i]);
+            }
+            if (k == 0) first = energy(l, 44032);
+            if (k == 15) last = energy(l, 44032);
+        }
+        CHECK(peak < 4.0f, "reverb: peak %g", peak);
+        CHECK(last < 1e-6 * first, "reverb at full size does not die away (%g, then %g)", first, last);
+    }
+    /* switched off and on again, it starts from silence (the old tail gone) */
+    splfm_set(&s, SPLFM_REVERB_MIX, 0);
+    splfm_process(&s, l, r, 16384);
+    splfm_set(&s, SPLFM_REVERB_MIX, 1);
+    splfm_process(&s, l, r, 4096);
+    CHECK(energy(l, 4096) < 1e-9, "reverb back on: an old tail (%g)", energy(l, 4096));
+
+    /* OTT: a quiet note comes up, and the gap between quiet and loud at least halves */
+    for (k = 0; k < 2; k++) {
+        double q, ld;
+        fx_patch();
+        splfm_set(&s, SPLFM_OTT, k ? 1.0f : 0.0f);
+        splfm_note_on(&s, 57, 0.15f);
+        splfm_process(&s, l, r, 22016);
+        q = energy(l + 8192, 8192);
+        fx_patch();
+        splfm_set(&s, SPLFM_OTT, k ? 1.0f : 0.0f);
+        splfm_note_on(&s, 57, 1);
+        splfm_process(&s, l2, r2, 22016);
+        ld = energy(l2 + 8192, 8192);
+        if (k) {
+            CHECK(q > 1.3 * e0 && ld / q < 0.5 * (e1 / e0), "OTT: quiet x%g, loud x%g (the gap %g, was %g)", q / e0,
+                  ld / e1, ld / q, e1 / e0);
+        } else {
+            e0 = q, e1 = ld;
+        }
+    }
+
+    /* the delay's sync: 1/8 at 120 BPM is 0.25 s; 1/2 (1 s) halved to 0.5 s; 4 BARS (8 s) halved to 0.5 s */
+    {
+        static const int32_t v[3] = {6, 12, 16};
+        static const float want[3] = {0.25f, 0.5f, 0.5f};
+        for (k = 0; k < 3; k++) {
+            fx_patch();
+            splfm_set(&s, SPLFM_DELAY_SYNC, (float)v[k]);
+            splfm_process(&s, l, r, 44032);
+            CHECK(fabsf(s.d_time - want[k] * SR) < 2.0f, "delay sync %d: %g samples, not %g", v[k], s.d_time,
+                  want[k] * SR);
+        }
+    }
+}
+
 int main(void)
 {
     splfm_tables(wt, pool.scratch);
@@ -887,6 +1012,7 @@ int main(void)
     test_mod();
     test_lfo2();
     test_glide();
+    test_fx();
     printf("core: %d/%d checks passed\n", checks - fails, checks);
     return fails ? 1 : 0;
 }

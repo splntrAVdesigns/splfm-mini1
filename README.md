@@ -3,7 +3,7 @@
 **SPLFM-MINI1** is the FM wavetable synth from the [SPLNTR Lab](https://www.splntr-microtools.com/lab), built as custom
 firmware for the M-VAVE FM-1. One C DSP core powers both the firmware and the browser version on the Lab page.
 
-Status: **pre-alpha (Phase F2b: POLY 4, ECO 8, unison, sub and noise, 16 wavetables and warp, multimode filter, MOD ENV, an 8-slot mod matrix, LFO 2, tempo sync and glide)**. The keys and MIDI play the SPLFM-MINI1
+Status: **pre-alpha (Phase F2b: POLY 4, ECO 8, unison, sub and noise, 16 wavetables and warp, multimode filter, MOD ENV, an 8-slot mod matrix, LFO 2, tempo sync, glide, chorus, reverb, OTT and a synced delay)**. The keys and MIDI play the SPLFM-MINI1
 engine (`app/core/`, splfm-core, tested sample by sample against the browser's in `tests/core/`) with the Lab page's
 ten presets and three templates, and the FM-1's screen has the Lab's five pages (OSC, FM, ENV, LFO, FX), VOICE and SUB on
 K1-K4, SELECT and ALGO, plus a Play view with a live oscilloscope and spectrum in five color palettes (`app/ui.c`).

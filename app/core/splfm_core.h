@@ -52,6 +52,9 @@ typedef int16_t splfm_wt_t;
 #endif
 #define SPLFM_WT_LEN (SPLFM_WT_MIPS * SPLFM_WT_FRAMES * (SPLFM_WT_SIZE + 1u))   /* elements (each frame has a guard sample) */
 
+/* the reverb's lines (a plate, run at half the rate): int16, lent with splfm_reverb_mem; without them, no reverb */
+#define SPLFM_REVERB_LEN(sr) ((uint32_t)(sr) * 38u / 100u + 640u)
+#define SPLFM_CHORUS_LEN 1024u
 /* the delay line: up to SPLFM_DELAY_MAX_S seconds, int16 (4x headroom), one per channel */
 #define SPLFM_DELAY_MAX_S 0.5f
 #define SPLFM_DELAY_LEN(sr) ((uint32_t)(sr) / 2u + 4u)   /* sr an integer (a constant expression: an array's size) */
@@ -94,6 +97,9 @@ enum {
     SPLFM_BPM,                           /* 40..240: the synced LFOs' tempo (MIDI clock's in F4) */
     SPLFM_GLIDE_MODE,                    /* 0 OFF, 1 ALWAYS, 2 LEGATO (only while another key is held); every mode */
     SPLFM_GLIDE_TIME,                    /* 0.005..2 s: from the last note's pitch (98 % of the way in this time) */
+    /* the fx after the website's: drive -> CHORUS -> delay -> REVERB -> OTT -> (the FM-1's limiter). All 0: off */
+    SPLFM_CHORUS_MIX, SPLFM_CHORUS_RATE, SPLFM_REVERB_MIX, SPLFM_REVERB_SIZE, SPLFM_OTT,
+    SPLFM_DELAY_SYNC,                    /* 0: DELAY TIME's; else a note value at BPM (one over 0.5 s: halved till it fits) */
     SPLFM_NPARAM
 };
 #define SPLFM_NSYNC 17u
@@ -194,6 +200,14 @@ typedef struct {
     int16_t *dl, *dr;
     uint32_t dlen, dpos;
     float out_gain;
+    /* chorus, reverb, OTT */
+    float ch_buf[SPLFM_CHORUS_LEN], g_ch, ch_ph;
+    uint32_t ch_pos;
+    int16_t *rv;                         /* the reverb's lines (NULL: none) */
+    uint32_t rv_len, rv_off[12], rv_n[12], rv_pos[12], rv_half, rv_on, rv_tp[14];   /* (rv_tp: the output taps) */
+    float g_rv, rv_in, rv_ol, rv_or, rv_pl, rv_pr, rv_lp1, rv_lp2, rv_t1, rv_t2, rv_mph, rv_sc;
+    float g_ott, ott_lp[2][2], ott_env[3], ott_g[3];
+    uint32_t ott_n;
     /* the device's safety limiter (splfm_limit) */
     float lim_g;
 } splfm_t;
@@ -216,6 +230,8 @@ void splfm_table_done(splfm_t *s, uint32_t id);
 /* reset to the Init patch. wt: the filled tables; dl, dr: SPLFM_DELAY_LEN(sr) int16 each (zeroed here) */
 void splfm_init(splfm_t *s, float sr, const splfm_wt_t *wt, int16_t *dl, int16_t *dr);
 
+/* lend the reverb its lines: SPLFM_REVERB_LEN(sr) int16 (zeroed here); call after splfm_init */
+void splfm_reverb_mem(splfm_t *s, int16_t *buf, uint32_t len);
 void splfm_set(splfm_t *s, uint32_t id, float v);        /* clamped to the parameter's range; non-finite: ignored */
 void splfm_patch(splfm_t *s, const float v[SPLFM_NPARAM]);
 void splfm_note_on(splfm_t *s, int32_t note, float vel); /* vel 0..1 */

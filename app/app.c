@@ -46,6 +46,7 @@ static union {
     float scratch[SPLFM_TABLES_SCRATCH];
     int16_t d[2][SPLFM_DELAY_LEN(SR)];
 } dly PLAT_POOL;
+static int16_t rvb[SPLFM_REVERB_LEN(SR)] PLAT_POOL;   /* the reverb's lines (34 KB) */
 /* the presets: the website's ten, then the device's templates (Init Poly, Init Unison, Init Eco) */
 #define NPRE (SPLFM_NPRESETS + SPLFM_NTEMPLATES)
 static const splfm_patch_t *preset_at(uint32_t i)
@@ -208,6 +209,7 @@ void app_init(void)                      /* the engine, then the saved settings 
 {
     splfm_tables(wt, dly.scratch);
     splfm_init(&syn, (float)SR, wt, dly.d[0], dly.d[1]);
+    splfm_reverb_mem(&syn, rvb, SPLFM_REVERB_LEN(SR));
     settings_load();
     splfm_patch(&syn, preset_at(set.preset)->v);
 }
