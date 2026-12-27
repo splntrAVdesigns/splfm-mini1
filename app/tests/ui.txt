@@ -94,13 +94,35 @@ midi 90 30 64
 wait 200
 shot ui-filter.png
 midi 80 30 00
+# FX a third time: SPACE (chorus, reverb mix and size, OTT; SELECT the delay's sync, ALGO the chorus's rate)
+tap FX
+wait 30
+expect page 12
+turn K1 25
+turn K2 30
+turn K4 20
+turn SELECT 6
+wait 30
+expect param80 250
+expect param82 300
+expect param84 200
+expect param85 6000
+expect engine85 6000
+midi 90 30 64
+wait 300
+shot ui-space.png
+midi 80 30 00
+turn K1 -25
+turn K2 -30
+turn K4 -20
+turn SELECT -6
 tap FX
 wait 30
 expect page 0
-# on the Play view the knobs are the last page's: K3 is FILTER's DRIVE
+# on the Play view the knobs are the last page's: K3 is SPACE's reverb SIZE
 turn K3 10
 wait 30
-expect param38 100
+expect param83 600
 # SELECT: scope and bars, scope, bars
 turn SELECT 1
 wait 300

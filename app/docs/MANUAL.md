@@ -57,6 +57,7 @@ page's two switches on SELECT and ALGO.
 | SUB | EDIT three times | The sub's wave under the note's, and the noise, brighter or darker with its color | Sub level, noise level, noise color, key tracking | Sub octave (−1, −2) · sub wave (sine, square) |
 | MOD ENV | ENV twice | The MOD ENV's curve (upside down for a negative amount) and where it goes | Attack, decay, sustain, release | Target · amount |
 | MATRIX | LFO three times | The 8 slots: source > target, and each amount as a bar from the middle; the slot on the knobs is framed | The slot's source, target, amount · – | Slot · – |
+| SPACE | FX three times | The reverb's tail to scale (its height the mix, its length the size, the chorus's sway on it), OTT's three bands' gains live, and the delay's note value when synced | Chorus, reverb, size, OTT | Delay sync · chorus rate |
 | FILTER | FX twice | The filter's response, its cutoff marked, and dotted lines where key tracking moves it an octave either way | Cutoff, res, filter drive, key tracking | Type (LP 12, LP 24, BP, HP, NOTCH) · – |
 
 ![The OSC page: the wavetable display, WT POS 70 % lit on K1, octave and retrigger on the switches](img/screen-osc.png "The OSC page")
@@ -112,6 +113,15 @@ The warp's amount is K4 on the VOICE page.
   - **FREE** runs one LFO 2 for all the notes, which keeps running between notes.
 - **MATRIX** (LFO three times) has 8 slots. SELECT picks the slot; K1 is its **SOURCE** (OFF, MOD ENV, LFO 1 or LFO 2), K2 its **TARGET** and K3 its **AMOUNT**. The LFOs here are at full depth: LFO 1's own AMOUNT is only for its own destination.
 
+**Space: chorus, reverb, OTT and the synced delay.** FX three times opens SPACE. The effects run in a fixed order: drive, **chorus**, the delay, **reverb**, **OTT**, then the FM-1's safety limiter.
+- **CHORUS** (K1) widens the sound with two slowly moving copies, one per side; **RATE** (ALGO) sets how fast they move.
+- **REVERB** (K2) is a plate: its level, with **SIZE** (K3) from a short room (about 1 s) to a long hall (about 8 s). The display draws the tail to scale.
+- **OTT** (K4) is a three-band compressor that brings quiet detail up and pushes loud parts down, for a dense, bright sound. Its three bars show each band's gain as you play: up (cyan) or down (grey).
+- **SYNC** (SELECT) times the delay to the BPM: OFF uses the FX page's TIME, or pick a note value from 1/32 to 4 bars. The delay holds half a second, so a value longer than that at the tempo is halved until it fits (1/2 at 120 BPM plays as 1/4): it stays on the beat. While synced, the FX page's TIME shows SYNC.
+- All four are off in every preset, so the Lab's ten sound as on the website.
+
+![The SPACE page: chorus 40 %, reverb 45 % at size 70 %, OTT 50 %, the delay at 1/4T](img/screen-space.png "The SPACE page")
+
 **Glide.** The FM page's switches set it: **GLIDE** (SELECT) and **TIME** (ALGO, 5 ms to 2 s). A gliding note starts at the pitch of the last note played and slides to its own.
 - **OFF** (every preset's): no glide.
 - **ALWAYS**: every note glides.
@@ -141,7 +151,7 @@ CPU, the share of its time the sound takes.
 | Control | What it does |
 | --- | --- |
 | Keys | Play SPLFM, louder the harder they land. Each key also sends its note with its velocity over USB and Bluetooth, on channel 1. Press a held key harder to send aftertouch. In MONO one note sounds at a time (the last key pressed); POLY and ECO play chords (see Voices). |
-| EDIT · SEL · ENV · LFO · FX | Open the OSC, FM, ENV, LFO and FX pages. Press the open page's button again for the Play view; EDIT goes OSC, VOICE, SUB, then the Play view; FX goes FX, FILTER, then the Play view; ENV goes ENV, MOD ENV; LFO goes LFO, LFO 2, MATRIX. |
+| EDIT · SEL · ENV · LFO · FX | Open the OSC, FM, ENV, LFO and FX pages. Press the open page's button again for the Play view; EDIT goes OSC, VOICE, SUB, then the Play view; FX goes FX, FILTER, SPACE, then the Play view; ENV goes ENV, MOD ENV; LFO goes LFO, LFO 2, MATRIX. |
 | HOME | The Play view, and from it back to the last page. |
 | K1 – K4 | The page's four knobs. On the Play view they're the last page's, and the value shows by the note. |
 | SELECT · ALGO | The page's two switches. On the Play view, SELECT shows the scope and bars, the scope, or the bars, and ALGO picks the displays' colors (below). |

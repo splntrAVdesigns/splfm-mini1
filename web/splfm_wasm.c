@@ -25,6 +25,7 @@ static union {
     float scratch[SPLFM_TABLES_SCRATCH];
     int16_t d[2][SPLFM_DELAY_LEN(MAX_SR)];
 } dly;
+static int16_t rvb[SPLFM_REVERB_LEN(MAX_SR)];   /* the reverb's lines, for the highest rate */
 static splfm_t syn;
 static float buf[SPLFM_BLOCK];
 static int tables_built;
@@ -38,6 +39,7 @@ EXPORT("init") int w_init(float sr)       /* 0, or -1 for a rate it has no room 
         tables_built = 1;
     }
     splfm_init(&syn, sr, wt, dly.d[0], dly.d[1]);
+    splfm_reverb_mem(&syn, rvb, SPLFM_REVERB_LEN(MAX_SR));
     return 0;
 }
 EXPORT("nparams") int w_nparams(void) { return SPLFM_NPARAM; }

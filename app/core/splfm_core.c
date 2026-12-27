@@ -335,6 +335,8 @@ const splfm_param_t SPLFM_PARAMS[SPLFM_NPARAM] = {
     {"lfo2Sync", 0, SPLFM_NSYNC - 1, 0, 1}, {"lfo2Mode", 0, 1, 0, 1}, {"lfo2Dest", 0, SPLFM_NMT - 1, SPLFM_MT_CUTOFF, 1},
     {"lfo2Amt", -1, 1, 0, 0},         {"bpm", 40, 240, 120, 1},
     {"glideMode", 0, 2, 0, 1},        {"glideTime", 0.005f, 2, 0.1f, 0},
+    {"chorusMix", 0, 1, 0, 0},        {"chorusRate", 0.05f, 5, 0.6f, 0}, {"reverbMix", 0, 1, 0, 0},
+    {"reverbSize", 0, 1, 0.5f, 0},    {"ott", 0, 1, 0, 0},           {"delaySync", 0, SPLFM_NSYNC - 1, 0, 1},
 };
 const char *const SPLFM_MT_NAMES[SPLFM_NMT] = {"PITCH", "WT POS", "FM AMT", "FM FB", "CUTOFF",
                                                "RES",   "LEVEL",  "WARP",   "SUB",   "NOISE"};
@@ -355,6 +357,15 @@ static void fx_targets(splfm_t *s, float *drive, float *dry, float *wet, float *
     *wet = mx * 0.9f;
     *fb = FEEDBACKS[iround(clampf(s->p[SPLFM_FEEDBACK], 0, 3))];
     *dt = DELAY_TIMES[iround(clampf(s->p[SPLFM_DELAY_TIME], 0, 3))] * s->sr;
+    {
+        int32_t k = iround(s->p[SPLFM_DELAY_SYNC]);
+        if (k > 0 && k < (int32_t)SPLFM_NSYNC) {   /* a note value at BPM; over the line's 0.5 s: halved till it fits */
+            float t = 60.0f / s->p[SPLFM_BPM] * SYNC_BEATS[k];
+            while (t > SPLFM_DELAY_MAX_S)
+                t *= 0.5f;
+            *dt = t * s->sr;
+        }
+    }
 }
 
 static void drive_curve(splfm_t *s)      /* driveCurve(): tanh(k x) / tanh(k), k = 1 + 24 drive, as a table */
@@ -1424,17 +1435,224 @@ static void glide(float *v, float t, float c)
     *v = nv == *v ? t : nv;
 }
 
+/* ---- the reverb: Dattorro's plate (1997) at half the rate, its lines int16 (4x headroom) ----
+ * 12 lines: 4 input diffusers, then the tank's two halves (a modulated allpass, a delay, an allpass, a delay), each
+ * fed back into the other. Lengths are Dattorro's at 29761 Hz, scaled to the half rate */
+static const uint16_t RV_LEN[12] = {142, 107, 379, 277, 672, 4453, 1800, 3720, 908, 4217, 2656, 3163};
+static const uint16_t RV_TAP[14] = {266, 2974, 1913, 1996, 1990, 187, 1066, 353, 3627, 1228, 2673, 2111, 335, 121};
+#define RV_EXC 12u                       /* the modulated allpasses' swing, in samples (each way) */
+void splfm_reverb_mem(splfm_t *s, int16_t *buf, uint32_t len)
+{
+    uint32_t i, off = 0;
+    float sc = s->sr * 0.5f / 29761.0f;
+    s->rv = 0;
+    s->rv_sc = sc;
+    for (i = 0; i < 12u; i++) {
+        uint32_t nl = (uint32_t)((float)RV_LEN[i] * sc + 0.5f) + (i == 4u || i == 8u ? RV_EXC + 2u : 1u);
+        s->rv_off[i] = off;
+        s->rv_n[i] = nl;
+        s->rv_pos[i] = 0;
+        off += nl;
+    }
+    for (i = 0; i < 14u; i++)            /* Dattorro's output taps, at this rate */
+        s->rv_tp[i] = (uint32_t)((float)RV_TAP[i] * sc + 0.5f);
+    if (!buf || off > len)               /* (too little room: no reverb) */
+        return;
+    for (i = 0; i < off; i++)
+        buf[i] = 0;
+    s->rv = buf;
+    s->rv_len = off;
+    s->rv_on = 0;
+}
+static float rv_get(const splfm_t *s, uint32_t k, uint32_t d)   /* line k, d samples ago (1..n-1) */
+{
+    uint32_t n = s->rv_n[k], p = s->rv_pos[k];
+    return (float)s->rv[s->rv_off[k] + (p >= d ? p - d : p + n - d)] * (1.0f / DL_SCALE);
+}
+static float rv_getf(const splfm_t *s, uint32_t k, float d)     /* (between samples) */
+{
+    uint32_t i = (uint32_t)d;
+    float a = rv_get(s, k, i), b = rv_get(s, k, i + 1u);
+    return a + (b - a) * (d - (float)i);
+}
+static void rv_put(splfm_t *s, uint32_t k, float v)               /* write, and step on */
+{
+    s->rv[s->rv_off[k] + s->rv_pos[k]] = dl_word(v);
+    s->rv_pos[k] = s->rv_pos[k] + 1u < s->rv_n[k] ? s->rv_pos[k] + 1u : 0u;
+}
+static float rv_ap(splfm_t *s, uint32_t k, float x, float g)     /* an allpass: its line as long as it is */
+{
+    float z = rv_get(s, k, s->rv_n[k] - 1u), w = x - g * z;
+    rv_put(s, k, w);
+    return z + g * w;
+}
+/* one half-rate step: the input in, the two outputs */
+static void rv_step(splfm_t *s, float in, float decay, float *ol, float *or_)
+{
+    float x, a, b, d, sc = s->rv_sc;
+    const float damp = 0.35f;
+    x = rv_ap(s, 0, in, 0.75f);
+    x = rv_ap(s, 1, x, 0.75f);
+    x = rv_ap(s, 2, x, 0.625f);
+    x = rv_ap(s, 3, x, 0.625f);
+    s->rv_mph += 1.0f / (0.9f * s->sr * 0.5f);   /* the allpasses' drift: ~1 Hz, a triangle */
+    if (s->rv_mph >= 1.0f)
+        s->rv_mph -= 1.0f;
+    d = (s->rv_mph < 0.5f ? s->rv_mph * 4.0f - 1.0f : 3.0f - s->rv_mph * 4.0f) * (float)RV_EXC;
+    /* the left half: fed from the right's end */
+    a = x + decay * s->rv_t2;
+    {
+        float z = rv_getf(s, 4, (float)RV_LEN[4] * sc + d), w = a + 0.7f * z;
+        rv_put(s, 4, w);
+        a = z - 0.7f * w;
+    }
+    b = rv_get(s, 5, s->rv_n[5] - 1u);
+    rv_put(s, 5, a);
+    s->rv_lp1 += (1.0f - damp) * (b - s->rv_lp1);
+    a = rv_ap(s, 6, s->rv_lp1 * decay, 0.5f);
+    s->rv_t1 = rv_get(s, 7, s->rv_n[7] - 1u);
+    rv_put(s, 7, a);
+    /* the right half: from the left's end */
+    a = x + decay * s->rv_t1;
+    {
+        float z = rv_getf(s, 8, (float)RV_LEN[8] * sc - d), w = a + 0.7f * z;
+        rv_put(s, 8, w);
+        a = z - 0.7f * w;
+    }
+    b = rv_get(s, 9, s->rv_n[9] - 1u);
+    rv_put(s, 9, a);
+    s->rv_lp2 += (1.0f - damp) * (b - s->rv_lp2);
+    a = rv_ap(s, 10, s->rv_lp2 * decay, 0.5f);
+    s->rv_t2 = rv_get(s, 11, s->rv_n[11] - 1u);
+    rv_put(s, 11, a);
+    FLUSH(s->rv_lp1);
+    FLUSH(s->rv_lp2);
+    FLUSH(s->rv_t1);
+    FLUSH(s->rv_t2);
+    /* the outputs: Dattorro's taps */
+    {
+        const uint32_t *t = s->rv_tp;
+        *ol = 0.6f * (rv_get(s, 9, t[0]) + rv_get(s, 9, t[1]) - rv_get(s, 10, t[2]) + rv_get(s, 11, t[3]) -
+                      rv_get(s, 5, t[4]) - rv_get(s, 6, t[5]) - rv_get(s, 7, t[6]));
+        *or_ = 0.6f * (rv_get(s, 5, t[7]) + rv_get(s, 5, t[8]) - rv_get(s, 6, t[9]) + rv_get(s, 7, t[10]) -
+                       rv_get(s, 9, t[11]) - rv_get(s, 10, t[12]) - rv_get(s, 11, t[13]));
+    }
+}
+static void rv_clear(splfm_t *s)
+{
+    uint32_t i;
+    for (i = 0; i < s->rv_len; i++)
+        s->rv[i] = 0;
+    s->rv_lp1 = s->rv_lp2 = s->rv_t1 = s->rv_t2 = s->rv_in = 0;
+    s->rv_ol = s->rv_or = s->rv_pl = s->rv_pr = 0;
+    s->rv_half = 0;
+}
+
+/* chorus, reverb and OTT on the block (after the website's fx: skipped when all three are off and settled) */
+static void fx_more(splfm_t *s, float *l, float *r, uint32_t n)
+{
+    uint32_t i;
+    float cg = (float)(1 - R_EXP((real)(-1.0f / (0.02f * s->sr))));
+    float t_rv = s->p[SPLFM_REVERB_MIX], t_ott = s->p[SPLFM_OTT];
+    float decay = 0.25f + 0.62f * s->p[SPLFM_REVERB_SIZE];   /* (about 1 to 8 s) */
+    if (!s->rv)
+        t_rv = 0;
+    if (t_rv == 0 && s->g_rv == 0 && t_ott == 0 && s->g_ott == 0) {
+        s->rv_on = 0;
+        return;
+    }
+    if (s->g_ott == 0 && t_ott > 0)      /* OTT wakes: its gains from the first sample */
+        s->ott_n = 0;
+    if ((t_rv > 0 || s->g_rv > 0) && !s->rv_on) {   /* the reverb wakes: from silence (its old tail gone) */
+        rv_clear(s);
+        s->rv_on = 1;
+    }
+    for (i = 0; i < n; i++) {
+        float xl = l[i], xr = r[i];
+        glide(&s->g_rv, t_rv, cg);
+        glide(&s->g_ott, t_ott, cg);
+        if (t_rv == 0 && s->g_rv < 1e-4f)   /* (faded out: off, below -80 dB) */
+            s->g_rv = 0;
+        if (t_ott == 0 && s->g_ott < 1e-4f)
+            s->g_ott = 0;
+        if (s->rv_on) {                  /* two samples in, one step; out between the steps' outputs */
+            s->rv_in += xl + xr;
+            if (++s->rv_half == 2u) {
+                s->rv_pl = s->rv_ol;
+                s->rv_pr = s->rv_or;
+                rv_step(s, s->rv_in * 0.25f, decay, &s->rv_ol, &s->rv_or);
+                s->rv_in = 0;
+                s->rv_half = 0;
+                xl += s->g_rv * s->rv_ol;
+                xr += s->g_rv * s->rv_or;
+            } else {
+                xl += s->g_rv * 0.5f * (s->rv_pl + s->rv_ol);
+                xr += s->g_rv * 0.5f * (s->rv_pr + s->rv_or);
+            }
+        }
+        if (s->g_ott > 0) {              /* OTT: three bands, each up (to +16 dB) or down to -10 dB, stereo-linked */
+            float bl[3], br[3], ku = s->g_ott * 0.8f, kd = s->g_ott * 0.5f;
+            uint32_t b;
+            const float c1 = 0.021f, c2 = 0.30f;   /* the splits, ~150 Hz and ~2.5 kHz at 44.1 kHz */
+            s->ott_lp[0][0] += c1 * (xl - s->ott_lp[0][0]);
+            s->ott_lp[0][1] += c1 * (xr - s->ott_lp[0][1]);
+            bl[0] = s->ott_lp[0][0], br[0] = s->ott_lp[0][1];
+            s->ott_lp[1][0] += c2 * ((xl - bl[0]) - s->ott_lp[1][0]);
+            s->ott_lp[1][1] += c2 * ((xr - br[0]) - s->ott_lp[1][1]);
+            bl[1] = s->ott_lp[1][0], br[1] = s->ott_lp[1][1];
+            bl[2] = xl - bl[0] - bl[1], br[2] = xr - br[0] - br[1];   /* (the three add back to the input) */
+            xl = xr = 0;
+            for (b = 0; b < 3u; b++) {      /* (the gains every 4 samples, from the first; the envelopes every one) */
+                float al = bl[b] < 0 ? -bl[b] : bl[b], ar = br[b] < 0 ? -br[b] : br[b], a = al > ar ? al : ar;
+                float e = s->ott_env[b], g;
+                e += (a > e ? 0.01f : 0.0003f) * (a - e);   /* ~2 ms up, ~75 ms down */
+                FLUSH(e);
+                s->ott_env[b] = e;
+                if (s->ott_n == 0u) {
+                    g = e > 0.001f ? (float)R_EXP2((real)((e < 0.3f ? ku : kd) * (float)R_LOG2F((real)(0.3f / e))))
+                                   : 1.0f;   /* (quieter than -60 dB: left alone) */
+                    s->ott_g[b] = clampf(g, 0.25f, 6.0f);
+                }
+                g = s->ott_g[b];
+                xl += bl[b] * g;
+                xr += br[b] * g;
+            }
+            s->ott_n = (s->ott_n + 1u) & 3u;
+            xl *= 1.0f - 0.15f * s->g_ott;
+            xr *= 1.0f - 0.15f * s->g_ott;
+            FLUSH(s->ott_lp[0][0]);
+            FLUSH(s->ott_lp[0][1]);
+            FLUSH(s->ott_lp[1][0]);
+            FLUSH(s->ott_lp[1][1]);
+        }
+        l[i] = xl;
+        r[i] = xr;
+    }
+    if (bad(s->rv_t1) || bad(s->rv_t2) || bad(s->rv_ol) || bad(s->rv_or))   /* never non-finite */
+        rv_clear(s);
+    for (i = 0; i < 3u; i++)
+        if (bad(s->ott_env[i]) || bad(s->ott_lp[i % 2u][0]) || bad(s->ott_lp[i % 2u][1])) {
+            s->ott_env[0] = s->ott_env[1] = s->ott_env[2] = 0;
+            s->ott_g[0] = s->ott_g[1] = s->ott_g[2] = 1;
+            s->ott_n = 0;
+            s->ott_lp[0][0] = s->ott_lp[0][1] = s->ott_lp[1][0] = s->ott_lp[1][1] = 0;
+        }
+}
+
 void splfm_fx(splfm_t *s, const float *mono, float *l, float *r, uint32_t n)
 {
     uint32_t i;
-    float t_drive, t_dry, t_wet, t_fb, t_dt;
-    int settled, side_on = (int)s->side_on;
+    float t_drive, t_dry, t_wet, t_fb, t_dt, t_ch, ch_inc;
+    int settled, ch_on, side_on = (int)s->side_on;
     const float *side = s->side;
     uint32_t side_n = s->side_pos;
     float cg = (float)(1 - R_EXP((real)(-1.0f / (0.02f * s->sr))));   /* setTargetAtTime: tau 20 ms, 50 ms */
     float ct = (float)(1 - R_EXP((real)(-1.0f / (0.05f * s->sr))));
     fx_targets(s, &t_drive, &t_dry, &t_wet, &t_fb, &t_dt);
     settled = s->g_drive == t_drive && s->g_dry == t_dry && s->g_wet == t_wet && s->g_fb == t_fb && s->d_time == t_dt;
+    t_ch = s->p[SPLFM_CHORUS_MIX];
+    ch_on = t_ch > 0 || s->g_ch > 0;
+    ch_inc = s->p[SPLFM_CHORUS_RATE] / s->sr;
     for (i = 0; i < n; i++) {
         float x, xl, xr, yl, yr, inl, inr, fr;
         uint32_t i0, i1;
@@ -1454,6 +1672,40 @@ void splfm_fx(splfm_t *s, const float *mono, float *l, float *r, uint32_t n)
             xl = x + sd;
             xr = x - sd;
         }
+        /* chorus: two taps 7-13 ms back, a quarter cycle apart (a triangle), on the dry (the delay's send stays x) */
+        {
+            float cm = 0.5f * (xl + xr);
+            s->ch_buf[s->ch_pos] = bad(cm) ? 0.0f : cm;   /* (its line: never non-finite) */
+        }
+        if (ch_on) {
+            float pl, pr, wl = 0, wr = 0, dl0;
+            uint32_t j;
+            glide(&s->g_ch, t_ch, cg);
+            if (t_ch == 0 && s->g_ch < 1e-4f)
+                s->g_ch = 0;
+            s->ch_ph += ch_inc;
+            if (s->ch_ph >= 1.0f)
+                s->ch_ph -= 1.0f;
+            pl = s->ch_ph < 0.5f ? s->ch_ph * 2.0f : 2.0f - s->ch_ph * 2.0f;
+            pr = s->ch_ph + 0.25f;
+            pr = pr >= 1.0f ? pr - 1.0f : pr;
+            pr = pr < 0.5f ? pr * 2.0f : 2.0f - pr * 2.0f;
+            for (j = 0; j < 2u; j++) {
+                float dd = (0.007f + 0.006f * (j ? pr : pl)) * s->sr, w;
+                uint32_t k = (uint32_t)dd;
+                float f = dd - (float)k, a = s->ch_buf[(s->ch_pos - k) & (SPLFM_CHORUS_LEN - 1u)],
+                      b = s->ch_buf[(s->ch_pos - k - 1u) & (SPLFM_CHORUS_LEN - 1u)];
+                w = a + (b - a) * f;
+                if (j)
+                    wr = w;
+                else
+                    wl = w;
+            }
+            dl0 = 1.0f - 0.35f * s->g_ch;
+            xl = xl * dl0 + wl * 0.8f * s->g_ch;
+            xr = xr * dl0 + wr * 0.8f * s->g_ch;
+        }
+        s->ch_pos = (s->ch_pos + 1u) & (SPLFM_CHORUS_LEN - 1u);
         /* the ping-pong: send -> L; L -> fb -> R; R -> fb -> L */
         dl_at(s->dlen, s->dpos, s->d_time, &i0, &i1, &fr);   /* (one position for both channels) */
         yl = dl_read(s->dl, i0, i1, fr);
@@ -1468,6 +1720,7 @@ void splfm_fx(splfm_t *s, const float *mono, float *l, float *r, uint32_t n)
     }
     s->side_on = 0;
     s->side_pos = 0;
+    fx_more(s, l, r, n);
     for (i = 0; i < 48u; i++)            /* the oversampler's state: never non-finite */
         if ((i < 32u && bad(s->up_z[i])) || bad(s->dn_z[i])) {
             for (i = 0; i < 32u; i++)

@@ -48,6 +48,24 @@ turn K2 -30
 turn K4 -60
 tap FX
 wait 30
+turn K1 40
+turn K2 45
+turn K3 20
+turn K4 50
+turn SELECT 8
+midi 90 30 64
+midi 90 37 64
+wait 600
+shot screen-space.png
+midi B0 7B 00
+wait 100
+turn K1 -40
+turn K2 -45
+turn K3 -20
+turn K4 -50
+turn SELECT -8
+tap FX
+wait 30
 turn ALGO 2
 wait 1400
 shot screen-play-sunset.png

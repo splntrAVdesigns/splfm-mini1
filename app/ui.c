@@ -9,7 +9,7 @@
 static int32_t iround(float v) { return (int32_t)(v < 0.0f ? v - 0.5f : v + 0.5f); }
 
 /* ------------------------------------------------------------------ pages --- */
-enum { PG_PLAY, PG_OSC, PG_FM, PG_ENV, PG_LFO, PG_FX, PG_VOICE, PG_SUB, PG_FILTER, PG_MENV, PG_MATRIX, PG_LFO2, PG_N };
+enum { PG_PLAY, PG_OSC, PG_FM, PG_ENV, PG_LFO, PG_FX, PG_VOICE, PG_SUB, PG_FILTER, PG_MENV, PG_MATRIX, PG_LFO2, PG_SPACE, PG_N };
 typedef struct {
     const char *tab, *title;
     int8_t knob[4];                      /* K1-K4: SPLFM_* ids, -1 free */
@@ -29,17 +29,20 @@ static const page_t PAGES[PG_N] = {
      {SPLFM_MENV_DEST, SPLFM_MENV_AMT}},
     {"MATRIX", "MOD MATRIX", {-1, -1, -1, -1}, {-1, -1}},   /* (its knobs are the slot's: page_of) */
     {"LFO 2", "LFO 2", {SPLFM_LFO2_RATE, SPLFM_LFO2_SYNC, SPLFM_LFO2_SHAPE, SPLFM_LFO2_MODE}, {SPLFM_LFO2_DEST, SPLFM_LFO2_AMT}},
+    {"SPACE", "CHORUS  REVERB  OTT", {SPLFM_CHORUS_MIX, SPLFM_REVERB_MIX, SPLFM_REVERB_SIZE, SPLFM_OTT},
+     {SPLFM_DELAY_SYNC, SPLFM_CHORUS_RATE}},
 };
 /* the button that opens each page (pressed again, or HOME: the Play view). VOICE and SUB are OSC's second and
  * third pages: EDIT goes OSC -> VOICE -> SUB -> the Play view */
-static const uint8_t PAGE_BTN[PG_N] = {B_HOME, B_EDIT, B_SEL, B_ENV, B_LFO, B_FX, 0xFFu, 0xFFu, 0xFFu, 0xFFu, 0xFFu, 0xFFu};
+static const uint8_t PAGE_BTN[PG_N] = {B_HOME, B_EDIT, B_SEL, B_ENV, B_LFO, B_FX, 0xFFu, 0xFFu, 0xFFu, 0xFFu, 0xFFu, 0xFFu,
+                                       0xFFu};
 /* the second (and third) pages: FILTER is FX's, MOD ENV is ENV's, LFO 2 and MATRIX are LFO's, VOICE and SUB EDIT's. Each
  * shows in its first page's tab */
 static uint32_t page_parent(uint32_t pgi)
 {
     switch (pgi) {
     case PG_VOICE: case PG_SUB: return PG_OSC;
-    case PG_FILTER: return PG_FX;
+    case PG_FILTER: case PG_SPACE: return PG_FX;
     case PG_MENV: return PG_ENV;
     case PG_LFO2: case PG_MATRIX: return PG_LFO;
     default: return pgi;
@@ -61,12 +64,13 @@ static const char *const P_LABEL[SPLFM_NPARAM] = {
     "SOURCE", "TARGET", "AMOUNT",
     "SOURCE", "TARGET", "AMOUNT",
     "SOURCE", "TARGET", "AMOUNT",
-    "SYNC", "RATE", "SHAPE", "SYNC", "MODE", "TO", "AMT", "BPM", "GLIDE", "TIME"};
+    "SYNC", "RATE", "SHAPE", "SYNC", "MODE", "TO", "AMT", "BPM", "GLIDE", "TIME",
+    "CHORUS", "RATE", "REVERB", "SIZE", "OTT", "SYNC"};
 static uint32_t p_exp(uint32_t id)       /* knob travel is logarithmic (times, frequencies) */
 {
     return id == SPLFM_ATTACK || id == SPLFM_DECAY || id == SPLFM_RELEASE || id == SPLFM_LFO_RATE || id == SPLFM_CUTOFF ||
            id == SPLFM_MENV_ATTACK || id == SPLFM_MENV_DECAY || id == SPLFM_MENV_RELEASE || id == SPLFM_LFO2_RATE ||
-           id == SPLFM_GLIDE_TIME;
+           id == SPLFM_GLIDE_TIME || id == SPLFM_CHORUS_RATE;
 }
 
 /* ---------------------------------------------------------------- palettes --- */
@@ -212,7 +216,7 @@ static void p_text(uint32_t id, float v, char *b)   /* params.ts fmt(), in the F
     case SPLFM_RATIO: text_cat(b, RATIO[clamp(r, 0, 9)]); return;
     case SPLFM_LFO_DEST: text_cat(b, DEST[clamp(r, 0, 3)]); return;
     case SPLFM_LFO_SHAPE: case SPLFM_LFO2_SHAPE: text_cat(b, SHAPE[clamp(r, 0, 3)]); return;
-    case SPLFM_LFO_SYNC: case SPLFM_LFO2_SYNC: text_cat(b, SPLFM_SYNC_NAMES[clamp(r, 0, (int32_t)SPLFM_NSYNC - 1)]); return;
+    case SPLFM_LFO_SYNC: case SPLFM_LFO2_SYNC: case SPLFM_DELAY_SYNC: text_cat(b, SPLFM_SYNC_NAMES[clamp(r, 0, (int32_t)SPLFM_NSYNC - 1)]); return;
     case SPLFM_LFO2_MODE: text_cat(b, r ? "FREE" : "RETRIG"); return;
     case SPLFM_GLIDE_MODE: text_cat(b, r == 2 ? "LEGATO" : r == 1 ? "ALWAYS" : "OFF"); return;
     case SPLFM_BPM:
@@ -220,7 +224,7 @@ static void p_text(uint32_t id, float v, char *b)   /* params.ts fmt(), in the F
         text_cat(b, t);
         text_cat(b, " BPM");
         return;
-    case SPLFM_DELAY_TIME: text_cat(b, TIME[clamp(r, 0, 3)]); return;
+    case SPLFM_DELAY_TIME: text_cat(b, iround(pg.p[SPLFM_DELAY_SYNC]) > 0 ? "SYNC" : TIME[clamp(r, 0, 3)]); return;
     case SPLFM_FEEDBACK: text_cat(b, FB[clamp(r, 0, 3)]); return;
     case SPLFM_VOICES: text_cat(b, r == 2 ? "ECO 8" : r == 1 ? "POLY 4" : "MONO"); return;
     case SPLFM_TABLE: text_cat(b, SPLFM_TABLE_NAMES[clamp(r, 0, (int32_t)SPLFM_NTABLES - 1)]); return;
@@ -274,8 +278,8 @@ static void p_text(uint32_t id, float v, char *b)   /* params.ts fmt(), in the F
             text_cat(b, " S");
         }
         return;
-    case SPLFM_LFO_RATE: case SPLFM_LFO2_RATE:
-        if (iround(pg.p[id == SPLFM_LFO_RATE ? SPLFM_LFO_SYNC : SPLFM_LFO2_SYNC]) > 0) {   /* the tempo sets it */
+    case SPLFM_LFO_RATE: case SPLFM_LFO2_RATE: case SPLFM_CHORUS_RATE:
+        if (id != SPLFM_CHORUS_RATE && iround(pg.p[id == SPLFM_LFO_RATE ? SPLFM_LFO_SYNC : SPLFM_LFO2_SYNC]) > 0) {
             text_cat(b, "SYNC");
             return;
         }
@@ -649,6 +653,39 @@ static void disp_matrix(void)
     }
 }
 
+static void sync_note(uint32_t sync_id);
+/* SPACE: the reverb's tail to scale (its height the mix, its length the size), the chorus's sway on it, OTT's three
+ * bands' gains live (up: above the line), and the delay's note value when synced */
+static void disp_space(void)
+{
+    static int16_t ys[200];
+    float mix = pg.p[SPLFM_REVERB_MIX], size = pg.p[SPLFM_REVERB_SIZE], ch = pg.p[SPLFM_CHORUS_MIX];
+    /* RT60 from the tank: a round trip ~0.72 s loses decay^2, so 60 dB takes 0.72 * 3 / -log10(decay^2); drawn in dB,
+     * a straight fall from the mix to silence, the box 8 s wide */
+    float decay = 0.25f + 0.62f * size, rt = 2.16f / (-2.0f * 0.30103f * fm_log2f(decay));
+    uint32_t i;
+    for (i = 0; i < 200u; i++) {
+        float t = (float)i / 149.0f * 8.0f, v = t < rt ? mix * (1.0f - t / rt) : 0.0f;
+        v *= 1.0f + 0.25f * ch * fm_sinf((float)i * 0.25f);
+        ys[i] = (int16_t)(DY + 76 - (int32_t)(v * 50.0f));
+    }
+    if (mix > 0.0f)
+        ui_wave(ys, 150, DX + 12, 12, DY + 76);
+    cv_rect(DX + 12, DY + 77, 150, 1, C_TRACK);
+    for (i = 0; i < 3u; i++) {           /* OTT: low, mid, high; the gain up from the line, or down */
+        float g = pg.p[SPLFM_OTT] > 0.0f ? syn.ott_g[i] : 1.0f;
+        int32_t h = (int32_t)(fm_log2f(g > 0.01f ? g : 0.01f) * 12.0f), x = DX + 176 + (int32_t)i * 14;
+        h = clamp(h, -26, 26);
+        cv_rect(x, DY + 50, 10, 1, C_TRACK);
+        if (h > 0)
+            cv_rect(x, DY + 50 - h, 10, h, C_CYAN);
+        else if (h < 0)
+            cv_rect(x, DY + 51, 10, -h, C_LBL2);
+    }
+    cv_text(DX + 174, DY + 80, &FONT_XS, "OTT", pg.p[SPLFM_OTT] > 0.0f ? C_CYAN : C_LBL2);
+    sync_note(SPLFM_DELAY_SYNC);
+}
+
 static float lfo_at(uint32_t shape, float ph)   /* the processor's lfo() */
 {
     switch (shape) {
@@ -903,6 +940,7 @@ static void draw_display(uint32_t now)
     case PG_MENV: disp_menv(); break;
     case PG_MATRIX: disp_matrix(); break;
     case PG_LFO2: disp_lfo2(); break;
+    case PG_SPACE: disp_space(); break;
     }
     cv_rect(DX + 1, DY + 1, VW - 2, 15, C_BOX);   /* the title bar, over the picture */
     if (pg.page == PG_OSC) {             /* WAVETABLE and the table's name */
@@ -1301,7 +1339,7 @@ static void draw_intro(uint32_t ms)      /* the whole screen, in two strips */
 
 static int ui_live(void)                 /* a display that moves by itself: redrawn about 30 times a second */
 {
-    return pg.page == PG_PLAY || pg.page == PG_LFO || pg.page == PG_LFO2 || pg.page == PG_VOICE;
+    return pg.page == PG_PLAY || pg.page == PG_LFO || pg.page == PG_LFO2 || pg.page == PG_VOICE || pg.page == PG_SPACE;
 }
 
 static void ui_init(void)              /* (every start: the host simulator's reboot keeps the statics) */
@@ -1336,7 +1374,9 @@ static int ui_button(uint32_t k)        /* 1: it was a page's or the Play view's
                 pg.page = PG_PLAY;
             else if (i == PG_FX && pg.page == PG_FX)   /* FX again: its second page, FILTER */
                 pg.page = pg.last_page = PG_FILTER;
-            else if (i == PG_FX && pg.page == PG_FILTER)
+            else if (i == PG_FX && pg.page == PG_FILTER)   /* FX a third time: SPACE */
+                pg.page = pg.last_page = PG_SPACE;
+            else if (i == PG_FX && pg.page == PG_SPACE)
                 pg.page = PG_PLAY;
             else if (i == PG_ENV && pg.page == PG_ENV)   /* ENV again: MOD ENV */
                 pg.page = pg.last_page = PG_MENV;
