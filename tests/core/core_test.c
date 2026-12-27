@@ -1019,6 +1019,90 @@ static void arp_patch(void)
     splfm_set(&s, SPLFM_VOICES, 1);
     splfm_arp(&s, 1);
 }
+static uint32_t seq_run(uint32_t samples, int32_t *notes, uint32_t *at, uint32_t max, uint32_t *offs)
+{
+    static float l[1], r[1];
+    uint32_t i, n = 0, prev_on = 0;
+    for (i = 0; i < samples; i++) {
+        int32_t was = s.sq.cur;
+        splfm_process(&s, l, r, 1);
+        if (s.sq.cur >= 0 && (!prev_on || s.sq.cur != was)) {
+            if (n < max)
+                notes[n] = s.sq.cur, at[n] = i;
+            n++;
+        }
+        if (offs && prev_on && s.sq.cur < 0 && n && n <= max)
+            offs[n - 1u] = i;
+        prev_on = s.sq.cur >= 0;
+    }
+    return n;
+}
+static void test_seq(void)
+{
+    int32_t nt[32];
+    uint32_t at[32], off[32], n, i;
+    const double step = 44100.0 * 60 / 120 / 4;   /* a 16th at 120 BPM */
+
+    /* four steps: a note, a rest, an accented note, a note; 16ths from step 1 when started, the gate 0.8 */
+    fresh();
+    splfm_seq_step(&s, 0, 60, 0), splfm_seq_step(&s, 1, -1, 0), splfm_seq_step(&s, 2, 67, 1), splfm_seq_step(&s, 3, 63, 0);
+    splfm_seq_len(&s, 4);
+    splfm_seq_run(&s, 1);
+    n = seq_run((uint32_t)(step * 8.5), nt, at, 32, off);
+    CHECK(n == 7 && nt[0] == 60 && nt[1] == 67 && nt[2] == 63 && nt[3] == 60 && nt[4] == 67, "SEQ order: %u notes, %d %d %d %d",
+          n, nt[0], nt[1], nt[2], nt[3]);
+    CHECK(at[0] == 0 && fabs((double)at[1] - 2 * step) <= 1.0 && fabs((double)at[3] - 4 * step) <= 1.0,
+          "SEQ timing: %u %u %u", at[0], at[1], at[3]);
+    CHECK(fabs((double)(off[0] - at[0]) - 0.8 * step) <= 1.0, "SEQ gate: %u", off[0] - at[0]);
+    CHECK(s.sq.shown >= 0 && s.sq.shown < 4, "SEQ playhead %d", s.sq.shown);
+    /* stopped: its note ends, nothing more plays */
+    splfm_seq_run(&s, 0);
+    CHECK(s.sq.cur < 0 && s.sq.shown < 0, "SEQ stop");
+    n = seq_run((uint32_t)(step * 4), nt, at, 32, NULL);
+    CHECK(n == 0, "SEQ plays after stop (%u)", n);
+    /* swing: step 2 (the off-beat 16th) a third of a 16th late at 0.5 */
+    fresh();
+    for (i = 0; i < 4; i++)
+        splfm_seq_step(&s, i, 60 + (int32_t)i, 0);
+    splfm_seq_len(&s, 4);
+    splfm_set(&s, SPLFM_SWING, 0.5f);
+    splfm_seq_run(&s, 1);
+    n = seq_run((uint32_t)(step * 4), nt, at, 32, NULL);
+    CHECK(n >= 3 && fabs((double)at[1] - step * (1.0 + 1.0 / 3.0)) <= 1.0 && fabs((double)at[2] - 2 * step) <= 1.0,
+          "SEQ swing: %u %u", at[1], at[2]);
+    /* with the arp: one clock (the arp's notes and the steps on the same 16ths, the arp's chord not reset) */
+    fresh();
+    splfm_set(&s, SPLFM_VOICES, 1);
+    splfm_seq_step(&s, 0, 72, 0);
+    splfm_seq_len(&s, 1);
+    splfm_seq_run(&s, 1);
+    splfm_arp(&s, 1);
+    {
+        static float l[1], r[1];
+        uint32_t k, arp_at = 0, seen = 0;
+        for (k = 0; k < (uint32_t)(step * 2.5); k++)
+            splfm_process(&s, l, r, 1);
+        splfm_key(&s, 48, 1, 1);         /* mid-pattern: the arp waits for the clock's next 16th */
+        for (k = 0; k < (uint32_t)step && !seen; k++) {
+            splfm_process(&s, l, r, 1);
+            if (s.pl.cur == 48)
+                seen = 1, arp_at = k;
+        }
+        CHECK(seen && fabs((double)arp_at - 0.5 * step) <= 2.0, "ARP with SEQ: %u, not %g", arp_at, 0.5 * step);
+    }
+    /* all off (a preset change): the step's note goes, the pattern plays on */
+    splfm_all_off(&s);
+    CHECK(s.sq.on && s.sq.cur < 0, "SEQ after all off");
+    /* the scale: MIN on D, the nearest at or below; CHROM unchanged */
+    fresh();
+    CHECK(splfm_snap(&s, 61) == 61, "CHROM snap");
+    splfm_set(&s, SPLFM_SCALE, 0), splfm_set(&s, SPLFM_ROOT, 2);
+    CHECK(splfm_snap(&s, 62) == 62 && splfm_snap(&s, 63) == 62 && splfm_snap(&s, 65) == 65 && splfm_snap(&s, 66) == 65 &&
+          splfm_snap(&s, 61) == 60 && splfm_snap(&s, 1) == 0, "MIN D snap: %d %d %d %d", splfm_snap(&s, 63), splfm_snap(&s, 66),
+          splfm_snap(&s, 61), splfm_snap(&s, 1));
+    splfm_set(&s, SPLFM_SCALE, 1), splfm_set(&s, SPLFM_ROOT, 0);   /* PENT on C: C Eb F G Bb */
+    CHECK(splfm_snap(&s, 62) == 60 && splfm_snap(&s, 64) == 63 && splfm_snap(&s, 71) == 70, "PENT snap");
+}
 static void test_arp(void)
 {
     int32_t nt[32];
@@ -1113,6 +1197,7 @@ int main(void)
     test_glide();
     test_fx();
     test_arp();
+    test_seq();
     printf("core: %d/%d checks passed\n", checks - fails, checks);
     return fails ? 1 : 0;
 }

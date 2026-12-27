@@ -339,6 +339,7 @@ const splfm_param_t SPLFM_PARAMS[SPLFM_NPARAM] = {
     {"reverbSize", 0, 1, 0.5f, 0},    {"ott", 0, 1, 0, 0},           {"delaySync", 0, SPLFM_NSYNC - 1, 0, 1},
     {"swing", 0, 0.5f, 0, 0},         {"arpMode", 0, 3, 0, 1},       {"arpRate", 0, 5, 3, 1},
     {"arpOct", 1, 4, 1, 1},           {"arpGate", 0.05f, 1, 0.8f, 0}, {"midiCh", 0, 16, 0, 1},
+    {"scale", 0, 5, 5, 1},            {"root", 0, 11, 0, 1},
 };
 const char *const SPLFM_MT_NAMES[SPLFM_NMT] = {"PITCH", "WT POS", "FM AMT", "FM FB", "CUTOFF",
                                                "RES",   "LEVEL",  "WARP",   "SUB",   "NOISE"};
@@ -441,6 +442,14 @@ void splfm_init(splfm_t *s, float sr, const splfm_wt_t *wt, int16_t *dl, int16_t
     s->pl.cur = -1;                      /* (the player: no arp note, none ending) */
     s->pl.off_in = -1;
     s->pl.rng = 0x2F6B0D3Bu;
+    {                                    /* (the sequencer: 16 rests, stopped) */
+        uint32_t i;
+        for (i = 0; i < SPLFM_STEPS; i++)
+            s->sq.note[i] = -1;
+    }
+    s->sq.len = SPLFM_STEPS;
+    s->sq.cur = s->sq.shown = -1;
+    s->sq.off_in = -1;
     for (i = 0; i < SPLFM_NPARAM; i++)
         s->p[i] = SPLFM_PARAMS[i].def;
     smooth_snap(s);
@@ -624,6 +633,8 @@ void splfm_all_off(splfm_t *s)
     s->pl.nphys = s->pl.nheld = 0;       /* (the player's keys and the arp's chord, latched or not) */
     s->pl.cur = -1;
     s->pl.off_in = -1;
+    s->sq.cur = -1;                      /* (the sequencer plays on: its note is gone) */
+    s->sq.off_in = -1;
     release_all(s);
 }
 
@@ -1792,8 +1803,8 @@ void splfm_key(splfm_t *s, int32_t note, float vel, int down)
     if (down) {
         if (s->pl.arp == 2 && s->pl.nphys == 1u)   /* LATCH: a new chord when every key was up */
             s->pl.nheld = 0;
-        if (s->pl.nheld == 0u)               /* the first note: the clock from the top, the note now */
-            clock_reset(s);
+        if (s->pl.nheld == 0u && !s->sq.on)   /* the first note: the clock from the top, the note now (the */
+            clock_reset(s);                   /* sequencer playing: in time with it) */
         list_add(s->pl.held, s->pl.held_v, &s->pl.nheld, note, vel);
     } else if (s->pl.arp == 1) {
         list_rm(s->pl.held, s->pl.held_v, &s->pl.nheld, note);
@@ -1815,7 +1826,8 @@ void splfm_arp(splfm_t *s, int32_t state)
         s->pl.nheld = 0;
         for (i = 0; i < s->pl.nphys; i++)
             list_add(s->pl.held, s->pl.held_v, &s->pl.nheld, s->pl.phys[i], s->pl.phys_v[i]);
-        clock_reset(s);
+        if (!s->sq.on)
+            clock_reset(s);
     } else if (state == 0) {             /* off: the arp's note ends; the keys still down play again */
         arp_stop_note(s);
         s->pl.nheld = 0;
@@ -1827,6 +1839,56 @@ void splfm_arp(splfm_t *s, int32_t state)
             list_add(s->pl.held, s->pl.held_v, &s->pl.nheld, s->pl.phys[i], s->pl.phys_v[i]);
         if (!s->pl.nheld)
             arp_stop_note(s);
+    }
+}
+const char *const SPLFM_SCALE_NAMES[6] = {"MIN", "PENT", "MAJ", "DOR", "PHR", "CHROM"};
+const char *const SPLFM_NOTE_NAMES[12] = {"C", "C#", "D", "Eb", "E", "F", "F#", "G", "Ab", "A", "Bb", "B"};
+static const uint16_t SCALE_PCS[5] = {   /* the pitch classes of each (bit k: k semitones over the root) */
+    0x5ADu, 0x4A9u, 0xAB5u, 0x6ADu, 0x5ABu};
+int32_t splfm_snap(const splfm_t *s, int32_t note)
+{
+    int32_t sc = iround(s->p[SPLFM_SCALE]), root = iround(s->p[SPLFM_ROOT]), pc, d;
+    if (sc < 0 || sc > 4)
+        return note;
+    pc = ((note - root) % 12 + 12) % 12;
+    for (d = 0; d < 12 && !(SCALE_PCS[sc] >> ((pc - d + 12) % 12) & 1u); d++)
+        ;
+    return note - d < 0 ? note - d + 12 : note - d;
+}
+static void seq_stop_note(splfm_t *s)
+{
+    if (s->sq.cur >= 0)
+        splfm_note_off(s, s->sq.cur);
+    s->sq.cur = -1;
+    s->sq.off_in = -1;
+}
+void splfm_seq_step(splfm_t *s, uint32_t step, int32_t note, int acc)
+{
+    if (step >= SPLFM_STEPS)
+        return;
+    s->sq.note[step] = (int8_t)(note < 0 ? -1 : note > 127 ? 127 : note);
+    s->sq.acc = (uint16_t)(acc ? s->sq.acc | 1u << step : s->sq.acc & ~(1u << step));
+}
+void splfm_seq_len(splfm_t *s, uint32_t len)
+{
+    s->sq.len = len < 1u ? 1u : len > SPLFM_STEPS ? SPLFM_STEPS : len;
+    if (s->sq.step >= (int32_t)s->sq.len)
+        s->sq.step = 0;
+}
+void splfm_seq_run(splfm_t *s, int on)
+{
+    if (!on == !s->sq.on)
+        return;
+    if (on) {
+        if (!(s->pl.arp && s->pl.nheld))   /* the clock idle: from the top (else in time with the arp) */
+            clock_reset(s);
+        s->sq.step = 0;
+        s->sq.shown = -1;
+        s->sq.on = 1;
+    } else {
+        s->sq.on = 0;
+        s->sq.shown = -1;
+        seq_stop_note(s);
     }
 }
 static float tick_len(const splfm_t *s) { return s->sr * 60.0f / (s->p[SPLFM_BPM] * 24.0f); }
@@ -1886,12 +1948,26 @@ static void arp_step(splfm_t *s)         /* the arp's next note (the Lab's arpPi
                        (float)ARP_TICKS[iround(clampf(s->p[SPLFM_ARP_RATE], 0, 5))] * tick_len(s);
     }
 }
-/* the clock's next event, in samples from now (a tick or the arp's note ending), or n when none falls in the block */
+static void seq_tick(splfm_t *s)         /* the sequencer's next step (the Lab's: a 16th, the gate 0.8 of it) */
+{
+    int32_t i = s->sq.step, note = s->sq.note[i];
+    seq_stop_note(s);
+    s->sq.shown = i;
+    s->sq.step = i + 1 >= (int32_t)s->sq.len ? 0 : i + 1;
+    if (note < 0)
+        return;
+    s->sq.cur = note;
+    splfm_note_on(s, note, s->sq.acc >> i & 1u ? 1.0f : 0.72f);
+    s->sq.off_in = 0.8f * 6.0f * tick_len(s);
+}
+/* the clock's next event, in samples from now (a tick or a note ending), or n when none falls in the block */
 static uint32_t clock_next(const splfm_t *s, uint32_t n, float dur)
 {
     float t = s->pl.running ? tick_at(s, s->pl.k, dur) - s->pl.pos : (float)n;
     if (s->pl.off_in >= 0 && s->pl.off_in < t)
         t = s->pl.off_in;
+    if (s->sq.off_in >= 0 && s->sq.off_in < t)
+        t = s->sq.off_in;
     if (t <= 0)
         return 0;
     return t >= (float)n ? n : (uint32_t)t + ((float)(uint32_t)t < t);
@@ -1903,13 +1979,20 @@ static void clock_go(splfm_t *s, uint32_t m, float dur)   /* m samples on; then 
         if (s->pl.off_in <= 0)
             arp_stop_note(s);
     }
+    if (s->sq.off_in >= 0) {
+        s->sq.off_in -= (float)m;
+        if (s->sq.off_in <= 0)
+            seq_stop_note(s);
+    }
     if (!s->pl.running)
         return;
     s->pl.pos += (float)m;
     while (tick_at(s, s->pl.k, dur) <= s->pl.pos) {
         uint32_t rt = ARP_TICKS[iround(clampf(s->p[SPLFM_ARP_RATE], 0, 5))];
-        if (s->pl.tick % rt == 0u)
+        if (s->pl.arp && s->pl.nheld && s->pl.tick % rt == 0u)
             arp_step(s);
+        if (s->sq.on && s->pl.tick % 6u == 0u)
+            seq_tick(s);
         s->pl.tick++;
         if (++s->pl.k == 12) {           /* the next 8th: its own count from 0 (the floats stay small) */
             s->pl.k = 0;
@@ -1922,8 +2005,8 @@ void splfm_play(splfm_t *s, float *mono, uint32_t n)
     float dur = tick_len(s);
     uint32_t done = 0, guard = 0;
     splfm_voice_begin(s);
-    s->pl.running = s->pl.arp && s->pl.nheld;
-    if (!s->pl.running && s->pl.off_in < 0) {   /* nothing on the clock: one span (the same as splfm_process) */
+    s->pl.running = (s->pl.arp && s->pl.nheld) || s->sq.on;
+    if (!s->pl.running && s->pl.off_in < 0 && s->sq.off_in < 0) {   /* nothing on the clock: one span (the same as splfm_process) */
         splfm_voice_render(s, mono, n);
         return;
     }
@@ -1933,7 +2016,7 @@ void splfm_play(splfm_t *s, float *mono, uint32_t n)
             splfm_voice_render(s, mono + done, m);
         clock_go(s, m, dur);
         done += m;
-        s->pl.running = s->pl.arp && s->pl.nheld;
+        s->pl.running = (s->pl.arp && s->pl.nheld) || s->sq.on;
     }
     if (done < n)                        /* (never, but a block is always whole) */
         splfm_voice_render(s, mono + done, n - done);

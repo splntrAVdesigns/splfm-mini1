@@ -12,8 +12,9 @@
 #include "fastmath.h"
 #include "splfm_core.h"
 
-#define SET_MAGIC 0x32504C53u            /* "SLP2": F4's settings record (with the global tempo, swing, arp and MIDI channel;
-                                          * an older record is not read: the defaults) */
+#define SET_MAGIC 0x33504C53u            /* "SLP3": F4's settings record (the global tempo, swing, arp, MIDI channel, scale
+                                          * and root, and the sequencer's pattern); SLP2 and TPL1 are read and kept */
+#define SET_MAGIC2 0x32504C53u           /* "SLP2": F4 part 1's (16 bytes: up to midi_ch) */
 typedef struct {
     uint32_t magic;
     int8_t octave;                       /* -2 .. +2: the keys' (the preset has an octave of its own) */
@@ -24,18 +25,23 @@ typedef struct {
     uint8_t swing;                       /*   BPM 40..240; swing 0..50 (%); arp mode 0..3, rate 0..5, octaves 1..4, */
     uint8_t arp_mode, arp_rate, arp_oct; /*   gate 5..100 (%); MIDI channel 0 (OMNI) .. 16 */
     uint8_t arp_gate, midi_ch;
+    uint8_t scale, root;                 /*   scale 0..5 (5: CHROM, no lock), root 0..11 */
+    uint8_t seq_len;                     /* the pattern: 1..16 steps, the accented ones, each step's note (-1: a rest) */
+    uint16_t seq_acc;
+    int8_t seq_note[SPLFM_STEPS];
 } settings_t;
 static settings_t set;
 static uint8_t set_dirty;                /* changed since the last save: SAVE is lit */
 
 /* the engine's parameters that are global settings on the FM-1: a preset does not change them (they are put back
  * after each), turning one changes the settings (SAVE keeps them) */
-static const uint8_t GLOBALS[7] = {SPLFM_BPM, SPLFM_SWING, SPLFM_ARP_MODE, SPLFM_ARP_RATE, SPLFM_ARP_OCT,
-                                   SPLFM_ARP_GATE, SPLFM_MIDI_CH};
+#define NGLOB 9u
+static const uint8_t GLOBALS[NGLOB] = {SPLFM_BPM, SPLFM_SWING, SPLFM_ARP_MODE, SPLFM_ARP_RATE, SPLFM_ARP_OCT,
+                                       SPLFM_ARP_GATE, SPLFM_MIDI_CH, SPLFM_SCALE, SPLFM_ROOT};
 static int is_global(uint32_t id)
 {
     uint32_t i;
-    for (i = 0; i < 7u; i++)
+    for (i = 0; i < NGLOB; i++)
         if (GLOBALS[i] == id)
             return 1;
     return 0;
@@ -49,6 +55,8 @@ static float global_get(uint32_t id)
     case SPLFM_ARP_RATE: return (float)set.arp_rate;
     case SPLFM_ARP_OCT: return (float)set.arp_oct;
     case SPLFM_ARP_GATE: return (float)set.arp_gate / 100.0f;
+    case SPLFM_SCALE: return (float)set.scale;
+    case SPLFM_ROOT: return (float)set.root;
     default: return (float)set.midi_ch;
     }
 }
@@ -62,6 +70,8 @@ static void global_put(uint32_t id, float v)
     case SPLFM_ARP_RATE: set.arp_rate = b; break;
     case SPLFM_ARP_OCT: set.arp_oct = b; break;
     case SPLFM_ARP_GATE: set.arp_gate = b; break;
+    case SPLFM_SCALE: set.scale = b; break;
+    case SPLFM_ROOT: set.root = b; break;
     default: set.midi_ch = b; break;
     }
     set_dirty = 1;
@@ -104,7 +114,7 @@ static splfm_t syn;                      /* the audio interrupt's alone, but at 
 #ifndef RING_PUBLISH
 #define RING_PUBLISH() __asm__ volatile("" ::: "memory")
 #endif
-enum { SEV_ON, SEV_OFF, SEV_ALL, SEV_PRESET, SEV_PARAM, SEV_ARP };
+enum { SEV_ON, SEV_OFF, SEV_ALL, SEV_PRESET, SEV_PARAM, SEV_ARP, SEV_SEQ, SEV_STEP, SEV_LEN };
 #define NEV 64u
 static volatile uint32_t ev_q[NEV], ev_w, ev_r;
 static volatile float ev_v[NEV];         /* a parameter's value (SEV_PARAM) */
@@ -167,11 +177,14 @@ static void ev_drain(void)                   /* audio interrupt: the main loop's
             if (a < NPRE) {
                 uint32_t g;
                 splfm_patch(&syn, preset_at(a)->v);
-                for (g = 0; g < 7u; g++)     /* (the global settings stay) */
+                for (g = 0; g < NGLOB; g++)  /* (the global settings stay) */
                     splfm_set(&syn, GLOBALS[g], global_get(GLOBALS[g]));
             }
             break;
         case SEV_ARP: splfm_arp(&syn, (int32_t)a); break;
+        case SEV_SEQ: splfm_seq_run(&syn, (int)a); break;
+        case SEV_STEP: splfm_seq_step(&syn, a & 0xFFu, (int32_t)b - 1, (int)(a >> 8 & 1u)); break;   /* (b: note + 1) */
+        case SEV_LEN: splfm_seq_len(&syn, a); break;
         case SEV_PARAM: splfm_set(&syn, a, ev_v[r % NEV]); break;
         }
         r++;
@@ -239,6 +252,17 @@ void app_panic(void)
 }
 
 /* --------------------------------------------------------------- settings --- */
+static void settings_seq_defaults(void)  /* the scale off; the Lab's starter groove (C minor, from C4) */
+{
+    static const int8_t DEMO[SPLFM_STEPS] = {60, -1, 63, 60, 67, -1, 63, 65, 60, -1, 68, 67, 72, -1, 67, 63};
+    uint32_t i;
+    set.scale = 5;
+    set.root = 0;
+    set.seq_len = SPLFM_STEPS;
+    set.seq_acc = 0x9111u;               /* (steps 1, 5, 9, 13, 16) */
+    for (i = 0; i < SPLFM_STEPS; i++)
+        set.seq_note[i] = DEMO[i];
+}
 static void settings_defaults(void)
 {
     set.magic = SET_MAGIC;
@@ -253,6 +277,7 @@ static void settings_defaults(void)
     set.arp_oct = 1;
     set.arp_gate = 80;
     set.midi_ch = 0;                     /* OMNI */
+    settings_seq_defaults();
 }
 
 static void settings_load(void)          /* the saved settings, or the defaults when there are none or they are wrong */
@@ -263,12 +288,26 @@ static void settings_load(void)          /* the saved settings, or the defaults 
         settings_defaults();
         set.octave = old.octave, set.preset = old.preset, set.ble_off = old.ble_off, set.palette = old.palette;
         got = (int)sizeof set;
+    } else if (got == 16 && set.magic == SET_MAGIC2) {   /* part 1's: kept (its fields are the first 16 bytes) */
+        settings_seq_defaults();
+        set.magic = SET_MAGIC;
+        got = (int)sizeof set;
+    }
+    if (got == (int)sizeof set) {        /* (a pattern out of range: the starter one) */
+        uint32_t i, bad = set.seq_len < 1u || set.seq_len > SPLFM_STEPS;
+        for (i = 0; i < SPLFM_STEPS; i++)
+            bad |= set.seq_note[i] < -1;
+        if (bad) {
+            uint8_t sc = set.scale, rt = set.root;
+            settings_seq_defaults();
+            set.scale = sc, set.root = rt;
+        }
     }
     if (got != (int)sizeof set || set.magic != SET_MAGIC
         || set.octave < -2 || set.octave > 2 || set.preset >= NPRE || set.ble_off > 1u
         || set.palette >= 5u || set.bpm < 40u || set.bpm > 240u || set.swing > 50u || set.arp_mode > 3u
         || set.arp_rate > 5u || set.arp_oct < 1u || set.arp_oct > 4u || set.arp_gate < 5u || set.arp_gate > 100u
-        || set.midi_ch > 16u)
+        || set.midi_ch > 16u || set.scale > 5u || set.root > 11u)
         settings_defaults();
 }
 
@@ -281,8 +320,11 @@ void app_init(void)                      /* the engine, then the saved settings 
     splfm_patch(&syn, preset_at(set.preset)->v);
     {
         uint32_t g;
-        for (g = 0; g < 7u; g++)
+        for (g = 0; g < NGLOB; g++)
             splfm_set(&syn, GLOBALS[g], global_get(GLOBALS[g]));
+        for (g = 0; g < SPLFM_STEPS; g++)    /* the saved pattern (stopped) */
+            splfm_seq_step(&syn, g, set.seq_note[g], (int)(set.seq_acc >> g & 1u));
+        splfm_seq_len(&syn, set.seq_len);
     }
 }
 
@@ -299,6 +341,9 @@ static struct {
     uint32_t turned_at[NE];              /* when each was last turned: it shows lit for a moment */
     uint8_t redraw;
     uint32_t arp;                        /* the arp: 0 off, 1 on, 2 latch (not saved: off at power-on) */
+    uint8_t seq_play, seq_rec;           /* the sequencer plays (PLAY); step entry (REC on the SEQ page) */
+    int8_t oct_before;                   /* the octave before OCT- or OCT+ went down (both together: a rest, unchanged) */
+    int32_t knote[NKEYS];                /* the note each key sounds (the scale's) */
 } ui;
 
 static void text_cat(char *d, const char *s)
@@ -474,9 +519,12 @@ static void input(void)
     keys = touch_keys();
     for (k = 0; k < NKEYS; k++) {            /* key 0 is F3 (MIDI 53) */
         uint32_t bit = 1u << k, v;
-        int32_t note = 53 + (int32_t)k + 12 * set.octave;
+        int32_t note = ui.knote[k];
         if ((keys & bit) && !(ui.keys & bit)) {
+            note = ui.knote[k] = splfm_snap(&syn, 53 + (int32_t)k + 12 * set.octave);   /* (the scale's: kept to the release) */
             v = touch_vel(k);
+            if (ui.seq_rec)                  /* step entry: the step, then the next (it sounds too) */
+                seq_enter(note, v);
             ui.vel[k] = (uint8_t)v;
             ui.prs[k] = 0;
             ui.last_key = (int32_t)k;
@@ -499,12 +547,22 @@ static void input(void)
             continue;
         if (pg.intro)                        /* a button ends the intro (and does what it does) */
             pg.intro = 0, ui.redraw = 1;
-        if (k == B_OCTDN)
-            octave_step(-1);
-        else if (k == B_OCTUP)
-            octave_step(1);
+        if (k == B_OCTDN || k == B_OCTUP) {
+            if (ui.seq_rec && (btn >> (k == B_OCTDN ? B_OCTUP : B_OCTDN) & 1u)) {   /* both: a rest (the octave kept) */
+                octave_step(ui.oct_before - set.octave);
+                seq_enter(-1, 0);
+            } else {
+                ui.oct_before = set.octave;
+                octave_step(k == B_OCTDN ? -1 : 1);
+            }
+        } else if (k == B_SEL && ui.seq_rec)   /* step entry: SELECT a rest */
+            seq_enter(-1, 0);
+        else if (k == B_PLAY)
+            seq_play_toggle();
         else if (k == B_REC && FM1B_BLE)
             ui.rec_t = plat_ms();                /* a press: on release (a hold switches Bluetooth) */
+        else if (k == B_REC && (ui.seq_rec || pg.page == PG_SEQ))
+            seq_rec_toggle();
         else if (k == B_ARP) {               /* the arp: OFF -> ON -> LATCH -> OFF */
             static const char *const AS[3] = {"OFF", "ON", "LATCH"};
             ui.arp = (ui.arp + 1u) % 3u;
@@ -531,7 +589,9 @@ static void input(void)
             }
         } else {
             ui.rec_t = 0;
-            if (FM1B_BLE_CENTRAL && !set.ble_off)
+            if (ui.seq_rec || pg.page == PG_SEQ)   /* SEQ: step entry on / off */
+                seq_rec_toggle();
+            else if (FM1B_BLE_CENTRAL && !set.ble_off)
                 ble_device_button();
             else
                 app_say("BUTTON", "REC");
@@ -716,6 +776,18 @@ int app_expect(const char *what, int *got)
         *got = (int)syn.pl.arp;
     else if (!strcmp(what, "arp_notes"))   /* the arp's chord: its notes */
         *got = (int)syn.pl.nheld;
+    else if (!strcmp(what, "seq"))      /* the sequencer plays (the engine's) */
+        *got = syn.sq.on;
+    else if (!strcmp(what, "seq_rec"))  /* step entry */
+        *got = ui.seq_rec;
+    else if (!strcmp(what, "seq_cur"))  /* the step on the SEQ page's knobs (1..16) */
+        *got = (int)pg.seq_cur + 1;
+    else if (!strcmp(what, "seq_len"))  /* the pattern's length (the engine's) */
+        *got = (int)syn.sq.len;
+    else if (!strncmp(what, "seq_note", 8) && what[8] >= '0' && what[8] <= '9')   /* seq_noteN: step N's (1..16), -1 a rest */
+        *got = syn.sq.note[(atoi(what + 8) + 15) % 16];
+    else if (!strncmp(what, "seq_acc", 7) && what[7] >= '0' && what[7] <= '9')    /* seq_accN: step N accented */
+        *got = (int)(syn.sq.acc >> ((atoi(what + 7) + 15) % 16) & 1u);
     else if (!strcmp(what, "voices"))   /* the engine's voices sounding (MONO 1, POLY up to 4, ECO 8) */
         *got = (int)splfm_active(&syn);
     else if (!strncmp(what, "engine", 6) && what[6] >= '0' && what[6] <= '9') {   /* engineN: the engine's parameter N x 1000 */

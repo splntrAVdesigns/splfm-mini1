@@ -9,7 +9,7 @@
 static int32_t iround(float v) { return (int32_t)(v < 0.0f ? v - 0.5f : v + 0.5f); }
 
 /* ------------------------------------------------------------------ pages --- */
-enum { PG_PLAY, PG_OSC, PG_FM, PG_ENV, PG_LFO, PG_FX, PG_VOICE, PG_SUB, PG_FILTER, PG_MENV, PG_MATRIX, PG_LFO2, PG_SPACE, PG_GLOBAL, PG_ARP, PG_N };
+enum { PG_PLAY, PG_OSC, PG_FM, PG_ENV, PG_LFO, PG_FX, PG_VOICE, PG_SUB, PG_FILTER, PG_MENV, PG_MATRIX, PG_LFO2, PG_SPACE, PG_GLOBAL, PG_ARP, PG_SEQ, PG_N };
 typedef struct {
     const char *tab, *title;
     int8_t knob[4];                      /* K1-K4: SPLFM_* ids, -1 free */
@@ -31,13 +31,14 @@ static const page_t PAGES[PG_N] = {
     {"LFO 2", "LFO 2", {SPLFM_LFO2_RATE, SPLFM_LFO2_SYNC, SPLFM_LFO2_SHAPE, SPLFM_LFO2_MODE}, {SPLFM_LFO2_DEST, SPLFM_LFO2_AMT}},
     {"SPACE", "CHORUS  REVERB  OTT", {SPLFM_CHORUS_MIX, SPLFM_REVERB_MIX, SPLFM_REVERB_SIZE, SPLFM_OTT},
      {SPLFM_DELAY_SYNC, SPLFM_CHORUS_RATE}},
-    {"GLO", "GLOBAL  TEMPO  MIDI", {SPLFM_BPM, SPLFM_SWING, SPLFM_MIDI_CH, -1}, {-1, -1}},
+    {"GLO", "GLOBAL  TEMPO  MIDI", {SPLFM_BPM, SPLFM_SWING, SPLFM_MIDI_CH, -1}, {SPLFM_SCALE, SPLFM_ROOT}},
     {"ARP", "ARPEGGIATOR", {SPLFM_ARP_RATE, SPLFM_ARP_OCT, SPLFM_ARP_GATE, SPLFM_SWING}, {SPLFM_ARP_MODE, -1}},
+    {"SEQ", "STEP SEQUENCER", {-1, -1, -1, -1}, {-1, -1}},   /* (its knobs are the pattern's: seq_knob) */
 };
 /* the button that opens each page (pressed again, or HOME: the Play view). VOICE and SUB are OSC's second and
  * third pages: EDIT goes OSC -> VOICE -> SUB -> the Play view */
 static const uint8_t PAGE_BTN[PG_N] = {B_HOME, B_EDIT, B_SEL, B_ENV, B_LFO, B_FX, 0xFFu, 0xFFu, 0xFFu, 0xFFu, 0xFFu, 0xFFu,
-                                       0xFFu, B_GLO, 0xFFu};
+                                       0xFFu, B_GLO, 0xFFu, B_SEQ};
 /* the second (and third) pages: FILTER is FX's, MOD ENV is ENV's, LFO 2 and MATRIX are LFO's, VOICE and SUB EDIT's. Each
  * shows in its first page's tab */
 static uint32_t page_parent(uint32_t pgi)
@@ -68,7 +69,7 @@ static const char *const P_LABEL[SPLFM_NPARAM] = {
     "SOURCE", "TARGET", "AMOUNT",
     "SYNC", "RATE", "SHAPE", "SYNC", "MODE", "TO", "AMT", "BPM", "GLIDE", "TIME",
     "CHORUS", "RATE", "REVERB", "SIZE", "OTT", "SYNC",
-    "SWING", "MODE", "RATE", "OCT", "GATE", "MIDI CH"};
+    "SWING", "MODE", "RATE", "OCT", "GATE", "MIDI CH", "SCALE", "ROOT"};
 static uint32_t p_exp(uint32_t id)       /* knob travel is logarithmic (times, frequencies) */
 {
     return id == SPLFM_ATTACK || id == SPLFM_DECAY || id == SPLFM_RELEASE || id == SPLFM_LFO_RATE || id == SPLFM_CUTOFF ||
@@ -142,7 +143,9 @@ static struct {
     uint32_t live_at;                    /* the last redraw of a moving display */
     uint32_t intro, intro_t0;            /* the intro plays (1), since when */
     uint32_t slot;                       /* MATRIX: the slot on the knobs (SELECT) */
-} pg = {PG_PLAY, PG_OSC, 0, 0, {0}, -1, 0, {{0}}, {0}, 8.0f, 0, 0, 0, 0};
+    uint32_t seq_cur;                    /* SEQ: the step on the knobs (step entry: the next to fill) */
+    int32_t seq_knob, seq_until;         /* SEQ: the knob turned last, lit until */
+} pg = {PG_PLAY, PG_OSC, 0, 0, {0}, -1, 0, {{0}}, {0}, 8.0f, 0, 0, 0, 0, 0, -1, 0};
 
 /* a page's knobs and switches: MATRIX's are its slot's */
 static page_t page_of(uint32_t pgi)
@@ -223,6 +226,8 @@ static void p_text(uint32_t id, float v, char *b)   /* params.ts fmt(), in the F
     case SPLFM_LFO2_MODE: text_cat(b, r ? "FREE" : "RETRIG"); return;
     case SPLFM_ARP_MODE: text_cat(b, SPLFM_ARP_MODE_NAMES[clamp(r, 0, 3)]); return;
     case SPLFM_ARP_RATE: text_cat(b, SPLFM_ARP_RATE_NAMES[clamp(r, 0, 5)]); return;
+    case SPLFM_SCALE: text_cat(b, SPLFM_SCALE_NAMES[clamp(r, 0, 5)]); return;
+    case SPLFM_ROOT: text_cat(b, SPLFM_NOTE_NAMES[clamp(r, 0, 11)]); return;
     case SPLFM_ARP_OCT:
         int_text(clamp(r, 1, 4), t);
         text_cat(b, t);
@@ -726,6 +731,35 @@ static void disp_arp(void)
     cv_rect(DX + 14, DY + 75, 190, 1, C_TRACK);
     cv_text(DX + 14, DY + 82, &FONT_XS, AS[ui.arp % 3u], ui.arp ? C_CYAN : C_LBL2);
 }
+/* SEQ: the pattern's steps as bars by pitch (an accent bright, a rest a dash, past the length dim), the playhead and the
+ * step on the knobs (step entry: the next to fill); the state below */
+static void disp_seq(void)
+{
+    int32_t lo = 127, hi = 0, play = ui.seq_play ? syn.sq.shown : -1, i;
+    uint32_t cur = pg.seq_cur % set.seq_len;
+    for (i = 0; i < (int32_t)SPLFM_STEPS; i++)
+        if (set.seq_note[i] >= 0) {
+            lo = set.seq_note[i] < lo ? set.seq_note[i] : lo;
+            hi = set.seq_note[i] > hi ? set.seq_note[i] : hi;
+        }
+    for (i = 0; i < (int32_t)SPLFM_STEPS; i++) {
+        int32_t x = DX + 14 + i * 12, n = set.seq_note[i], in = i < (int32_t)set.seq_len;
+        uint16_t c = !in ? C_TRACK : set.seq_acc >> i & 1u ? C_CYAN : C_TXT;
+        if (i == play)
+            cv_rect(x - 1, DY + 20, 12, 56, C_LITBG);
+        if (n >= 0) {
+            int32_t h = 6 + (hi > lo ? (n - lo) * 44 / (hi - lo) : 22);
+            cv_rect(x, DY + 74 - h, 10, h, c);
+        } else {
+            cv_rect(x + 2, DY + 72, 6, 2, in ? C_LBL2 : C_TRACK);
+        }
+        if (i == (int32_t)cur)           /* the step on the knobs */
+            cv_rect(x, DY + 78, 10, 2, ui.seq_rec ? C_CYAN : C_TXT);
+    }
+    cv_rect(DX + 14, DY + 75, 190, 1, C_TRACK);
+    cv_text(DX + 14, DY + 82, &FONT_XS, ui.seq_rec ? "REC  STEP ENTRY" : ui.seq_play ? "PLAYING" : "STOPPED  (PRESS PLAY)",
+            ui.seq_rec || ui.seq_play ? C_CYAN : C_LBL2);
+}
 /* SPACE: the reverb's tail to scale (its height the mix, its length the size), the chorus's sway on it, OTT's three
  * bands' gains live (up: above the line), and the delay's note value when synced */
 static void disp_space(void)
@@ -1015,6 +1049,7 @@ static void draw_display(uint32_t now)
     case PG_SPACE: disp_space(); break;
     case PG_GLOBAL: disp_global(); break;
     case PG_ARP: disp_arp(); break;
+    case PG_SEQ: disp_seq(); break;
     }
     cv_rect(DX + 1, DY + 1, VW - 2, 15, C_BOX);   /* the title bar, over the picture */
     if (pg.page == PG_OSC) {             /* WAVETABLE and the table's name */
@@ -1046,12 +1081,17 @@ static void draw_display(uint32_t now)
     cv_blit(0, 20);
 }
 
+static void draw_seq_knobs(uint32_t now);
 static void draw_knobs(uint32_t now)
 {
     page_t pv = page_of(pg.page);
     const page_t *p = &pv;
     uint32_t j;
     char t[16];
+    if (pg.page == PG_SEQ) {
+        draw_seq_knobs(now);
+        return;
+    }
     cv_begin(240, 62, C_BG);
     for (j = 0; j < 4u; j++) {
         int32_t x = 8 + (int32_t)j * 56, id = p->knob[j], lit = id >= 0 && id == pg.flash_id && now < pg.flash_until;
@@ -1095,6 +1135,10 @@ static void ui_footer(int32_t y, int left_preset)
         text_cat(t, v);
         if (ui.arp)
             text_cat(t, ui.arp == 2u ? "  LATCH" : "  ARP");
+        if (ui.seq_rec)
+            text_cat(t, "  REC");
+        else if (ui.seq_play)
+            text_cat(t, "  SEQ");
     } else {
         text_cat(t, "COLOR ");
         text_cat(t, PAL_NAME[set.palette]);
@@ -1128,6 +1172,130 @@ static void ui_footer(int32_t y, int left_preset)
     cv_text(232 - text_w(&FONT_XS, t), y, &FONT_XS, t, C_LBL2);
 }
 
+/* ---- the sequencer: the pattern is the settings' (SAVE keeps it); the engine plays a copy, sent through the queue */
+static void seq_say(const char *a, uint32_t step, int32_t note)   /* "STEP 3  C#4" (a rest: "REST") */
+{
+    char t[24], v[8];
+    t[0] = 0;
+    text_cat(t, a);
+    int_text((int32_t)step + 1, v);
+    text_cat(t, v);
+    if (note >= 0)
+        note_name(note, v);
+    else
+        v[0] = 0, text_cat(v, "REST");
+    app_say(t, v);
+}
+static void seq_put(uint32_t i, int32_t note, int acc)
+{
+    set.seq_note[i] = (int8_t)(note < 0 ? -1 : note > 127 ? 127 : note);
+    set.seq_acc = (uint16_t)(acc ? set.seq_acc | 1u << i : set.seq_acc & ~(1u << i));
+    set_dirty = 1;
+    ev_post(SEV_STEP, i | (set.seq_acc >> i & 1u) << 8, (uint32_t)(set.seq_note[i] + 1));
+    ui.redraw = 1;
+}
+static void seq_enter(int32_t note, uint32_t vel)   /* step entry: the step (a hard press accents it), then the next */
+{
+    uint32_t i = pg.seq_cur % set.seq_len;
+    seq_put(i, note, note >= 0 && vel >= 100u);
+    seq_say("STEP ", i, note);
+    pg.seq_cur = (i + 1u) % set.seq_len;
+}
+static void seq_rec_toggle(void)
+{
+    ui.seq_rec = (uint8_t)!ui.seq_rec;
+    if (ui.seq_rec)
+        pg.seq_cur = 0;
+    app_say("REC", ui.seq_rec ? "STEP 1" : "OFF");
+    ui.redraw = 1;
+}
+static void seq_play_toggle(void)
+{
+    ui.seq_play = (uint8_t)!ui.seq_play;
+    ev_post(SEV_SEQ, ui.seq_play, 0);
+    app_say("SEQ", ui.seq_play ? "PLAY" : "STOP");
+    ui.redraw = 1;
+}
+static void seq_knob(uint32_t j, int32_t e)   /* K1 the step, K2 its note (below the lowest: a rest), K3 its accent, K4 the length */
+{
+    uint32_t i = pg.seq_cur % set.seq_len;
+    int32_t note = set.seq_note[i];
+    pg.seq_knob = (int32_t)j;
+    pg.seq_until = (int32_t)(plat_ms() + 1500u);
+    ui.redraw = 1;
+    switch (j) {
+    case 0:
+        pg.seq_cur = (uint32_t)((((int32_t)i + e) % (int32_t)set.seq_len + (int32_t)set.seq_len) % (int32_t)set.seq_len);
+        seq_say("STEP ", pg.seq_cur, set.seq_note[pg.seq_cur]);
+        return;
+    case 1:
+        if (note < 0) {                  /* from a rest: the note before it (or C4) */
+            uint32_t k;
+            if (e < 0)
+                return;
+            note = 60;
+            for (k = 1; k < SPLFM_STEPS; k++)
+                if (set.seq_note[(i + SPLFM_STEPS - k) % SPLFM_STEPS] >= 0) {
+                    note = set.seq_note[(i + SPLFM_STEPS - k) % SPLFM_STEPS];
+                    break;
+                }
+        } else {
+            note += e;
+            if (note < 12)
+                note = -1;
+        }
+        seq_put(i, note, (int)(set.seq_acc >> i & 1u));
+        seq_say("STEP ", i, set.seq_note[i]);
+        return;
+    case 2:
+        seq_put(i, note, e > 0);
+        app_say("ACCENT", e > 0 ? "ON" : "OFF");
+        return;
+    default: {
+        char t[4];
+        int32_t len = clamp((int32_t)set.seq_len + e, 1, (int32_t)SPLFM_STEPS);
+        set.seq_len = (uint8_t)len;
+        set_dirty = 1;
+        ev_post(SEV_LEN, (uint32_t)len, 0);
+        pg.seq_cur %= (uint32_t)len;
+        int_text(len, t);
+        app_say("LENGTH", t);
+        return;
+    }
+    }
+}
+static void draw_seq_knobs(uint32_t now)
+{
+    static const char *const L[4] = {"STEP", "NOTE", "ACCENT", "LENGTH"};
+    uint32_t i = pg.seq_cur % set.seq_len, j;
+    int32_t note = set.seq_note[i];
+    char t[12];
+    cv_begin(240, 62, C_BG);
+    for (j = 0; j < 4u; j++) {
+        int32_t x = 8 + (int32_t)j * 56, lit = pg.seq_knob == (int32_t)j && (int32_t)(now - (uint32_t)pg.seq_until) < 0;
+        float norm;
+        t[0] = 0;
+        switch (j) {
+        case 0: int_text((int32_t)i + 1, t); norm = (float)i / 15.0f; break;
+        case 1:
+            if (note >= 0)
+                note_name(note, t);
+            else
+                text_cat(t, "REST");
+            norm = note < 0 ? 0.0f : (float)note / 127.0f;
+            break;
+        case 2: text_cat(t, set.seq_acc >> i & 1u ? "ON" : "OFF"); norm = (float)(set.seq_acc >> i & 1u); break;
+        default: int_text(set.seq_len, t); norm = (float)(set.seq_len - 1u) / 15.0f; break;
+        }
+        if (lit)
+            cv_rect(x, 0, 54, 62, C_LITBG);
+        ui_ring(x + 27, 16, norm, lit);
+        cv_text(x + 27 - text_w(&FONT_B, t) / 2, 29, &FONT_B, t, C_TXT);
+        cv_text(x + 27 - text_w(&FONT_XS, L[j]) / 2, 45, &FONT_XS, L[j], C_LBL);
+    }
+    cv_blit(0, 122);
+}
+
 static void draw_chips(void)
 {
     const page_t *p = &PAGES[pg.page];
@@ -1141,6 +1309,9 @@ static void draw_chips(void)
         cv_text(x + 5, 4, &FONT_XS, "SLOT", C_LBL);
         int_text((int32_t)pg.slot + 1, t);
         cv_text(113 - text_w(&FONT_B, t), 3, &FONT_B, t, C_TXT);
+    } else if (pg.page == PG_SEQ) {      /* how to enter steps */
+        cv_text(12, 4, &FONT_XS, ui.seq_rec ? "KEYS FILL STEPS   REST: SEL, OR BOTH OCT" : "REC: STEP ENTRY   PLAY: START / STOP",
+                ui.seq_rec ? C_CYAN : C_LBL2);
     } else if (p->chip[0] < 0)
         cv_text(12, 4, &FONT_XS, "NO SWITCHES ON THIS PAGE", C_LBL2);
     for (j = 0; j < 2u; j++) {
@@ -1415,7 +1586,8 @@ static void draw_intro(uint32_t ms)      /* the whole screen, in two strips */
 
 static int ui_live(void)                 /* a display that moves by itself: redrawn about 30 times a second */
 {
-    return pg.page == PG_PLAY || pg.page == PG_LFO || pg.page == PG_LFO2 || pg.page == PG_VOICE || pg.page == PG_SPACE;
+    return pg.page == PG_PLAY || pg.page == PG_LFO || pg.page == PG_LFO2 || pg.page == PG_VOICE || pg.page == PG_SPACE ||
+           (pg.page == PG_SEQ && ui.seq_play);   /* (the playhead) */
 }
 
 static void ui_init(void)              /* (every start: the host simulator's reboot keeps the statics) */
@@ -1496,6 +1668,10 @@ static int ui_encoder(uint32_t k, int32_t e)   /* 1: used */
 {
     page_t pv = page_of(pg.page == PG_PLAY ? pg.last_page : pg.page);
     const page_t *p = &pv;
+    if (k >= EN_K1 && k <= EN_K4 && pg.page == PG_SEQ) {
+        seq_knob(k - EN_K1, e);
+        return 1;
+    }
     if (k >= EN_K1 && k <= EN_K4) {
         int32_t id = p->knob[k - EN_K1];
         if (id >= 0)

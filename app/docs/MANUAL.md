@@ -58,8 +58,9 @@ page's two switches on SELECT and ALGO.
 | MOD ENV | ENV twice | The MOD ENV's curve (upside down for a negative amount) and where it goes | Attack, decay, sustain, release | Target · amount |
 | MATRIX | LFO three times | The 8 slots: source > target, and each amount as a bar from the middle; the slot on the knobs is framed | The slot's source, target, amount · – | Slot · – |
 | SPACE | FX three times | The reverb's tail to scale (its height the mix, its length the size, the chorus's sway on it), OTT's three bands' gains live, and the delay's note value when synced | Chorus, reverb, size, OTT | Delay sync · chorus rate |
-| GLOBAL | GLO | The tempo, and a bar of 16ths as the swing places them | Tempo, swing, MIDI channel, – | – |
+| GLOBAL | GLO | The tempo, and a bar of 16ths as the swing places them | Tempo, swing, MIDI channel, – | Scale · root |
 | ARP | GLO twice | The arp's order over a chord, step by step, each as long as its gate; its state | Rate, octaves, gate, swing | Mode · – |
+| SEQ | SEQ | The pattern's 16 steps by pitch (accents bright, rests as dashes), the playhead, the step on the knobs; its state | Step, note, accent, length | – |
 | FILTER | FX twice | The filter's response, its cutoff marked, and dotted lines where key tracking moves it an octave either way | Cutoff, res, filter drive, key tracking | Type (LP 12, LP 24, BP, HP, NOTCH) · – |
 
 ![The OSC page: the wavetable display, WT POS 70 % lit on K1, octave and retrigger on the switches](img/screen-osc.png "The OSC page")
@@ -125,16 +126,27 @@ The warp's amount is K4 on the VOICE page.
 ![The SPACE page: chorus 40 %, reverb 45 % at size 70 %, OTT 50 %, the delay at 1/4T](img/screen-space.png "The SPACE page")
 
 **Global settings.** GLO opens **GLOBAL**: K1 **TEMPO** (40 to 240 BPM), K2 **SWING** (0 to 50 %, as the Lab's: each 8th's off-beat 16th pushed back), K3 **MIDI CH** (OMNI, or 1 to 16: the channel the FM-1 listens on and sends its keys on). The footer shows where the CPU goes (VC, FX, LM), the heaviest block lately (PK) and the dropouts (XR).
-- These, and the arp's settings, are **global**: choosing a preset does not change them, and SAVE keeps them with the other settings.
+- **SCALE** (SELECT: MIN, PENT, MAJ, DOR, PHR, or CHROM, the default: no lock) and **ROOT** (ALGO: C to B) lock the keys to a scale: a key outside it plays the nearest note below that is in it.
+- These, the arp's settings and the sequencer's pattern are **global**: choosing a preset does not change them, and SAVE keeps them with the other settings.
 - The tempo is the one the synced LFOs and the delay follow; LFO 1's BPM knob is the same setting.
 
 **Arp.** The **ARP** button switches it: **ON** plays the keys you hold (and the notes MIDI sends) in turn, on the tempo; **LATCH** keeps playing the chord after you let go, until you play a new one; a third press is **OFF**. The footer shows ARP or LATCH while it runs.
 - GLO twice opens the **ARP** page: K1 **RATE** (1/4, 1/8, 1/8T, 1/16, 1/16T, 1/32), K2 **OCT** (1 to 4 octaves), K3 **GATE** (how long each note sounds, 5 to 100 % of a step), K4 **SWING**; **MODE** on SELECT: UP, DOWN, UP-DN or RAND.
 - The first note plays as soon as you press a key. With every key up (ON) it stops.
 
+**Sequencer.** **PLAY** starts the pattern from step 1 and stops it, on any page. It plays 16ths on the tempo with the swing; each step is a note (an accented one louder) or a rest. With the arp running too, both play on the same clock. The first pattern is the Lab's starter groove.
+- **SEQ** opens its page: K1 **STEP** (the step on the knobs), K2 **NOTE** (turned below the lowest, a rest; from a rest, the note before it), K3 **ACCENT**, K4 **LENGTH** (1 to 16 steps).
+- **Step entry:** on the SEQ page, press **REC**. Each key you press fills the next step and moves on (it sounds too); press it hard to accent the step. **SEL**, or **OCT−** and **OCT+** together, puts a rest. Press REC again to finish. It starts at step 1 and wraps at the length; steps you don't reach keep their notes.
+- Steps hold any note. With a scale on (GLOBAL), the keys fill steps with its notes.
+- The pattern and its length are kept with SAVE. The footer shows SEQ while it plays, and REC during step entry.
+
 ![The GLOBAL page: 120 BPM, swing 10 %](img/screen-global.png "The GLOBAL page")
 
 ![The ARP page: UP-DN over 2 octaves at 1/16](img/screen-arp.png "The ARP page")
+
+![The SEQ page: the starter groove playing](img/screen-seq.png "The SEQ page")
+
+![The SEQ page in step entry: step 1 filled, step 2 next](img/screen-seq-rec.png "Step entry")
 
 **Glide.** The FM page's switches set it: **GLIDE** (SELECT) and **TIME** (ALGO, 5 ms to 2 s). A gliding note starts at the pitch of the last note played and slides to its own.
 - **OFF** (every preset's): no glide.
@@ -167,6 +179,8 @@ CPU, the share of its time the sound takes.
 | Keys | Play SPLFM, louder the harder they land. Each key also sends its note with its velocity over USB and Bluetooth, on channel 1. Press a held key harder to send aftertouch. In MONO one note sounds at a time (the last key pressed); POLY and ECO play chords (see Voices). |
 | GLO | GLOBAL, then ARP, then the Play view. |
 | ARP | The arp: OFF, ON, LATCH. |
+| SEQ | The SEQ page (again: the Play view). |
+| PLAY | Starts and stops the sequencer, on any page. |
 | EDIT · SEL · ENV · LFO · FX | Open the OSC, FM, ENV, LFO and FX pages. Press the open page's button again for the Play view; EDIT goes OSC, VOICE, SUB, then the Play view; FX goes FX, FILTER, SPACE, then the Play view; ENV goes ENV, MOD ENV; LFO goes LFO, LFO 2, MATRIX. |
 | HOME | The Play view, and from it back to the last page. |
 | K1 – K4 | The page's four knobs. On the Play view they're the last page's, and the value shows by the note. |
@@ -174,9 +188,8 @@ CPU, the share of its time the sound takes.
 | PRESET | Picks one of the 13 presets on any page: the Lab page's ten (Init, Sub Bass, Glass Pluck, Wobble, Air Pad, Acid Line, FM Bell, Hollow Lead, Reese Growl and Shimmer), then Init Poly, Init Unison and Init Eco. A new preset starts from its own settings. |
 | OCT− · OCT+ | Set the keys' octave, from −2 to +2. Each preset has its own octave too. |
 | MASTER | Sets the volume. |
-| SAVE | Saves the octave, the preset, the colors and whether Bluetooth is on or off. SAVE lights while there's something to save. |
-| REC | Press it to find and connect a Bluetooth MIDI device. Hold it for a second to switch Bluetooth off or on. For details, see MIDI and audio. |
-| SEQ · PLAY | Kept for the sequencer, in the next build. |
+| SAVE | Saves the octave, the preset, the colors, whether Bluetooth is on or off, and the global settings and the pattern. SAVE lights while there's something to save. |
+| REC | On the SEQ page, step entry on and off (see Sequencer). Elsewhere, press it to find and connect a Bluetooth MIDI device. Hold it for a second, on any page, to switch Bluetooth off or on. For details, see MIDI and audio. |
 
 **Colors.** The displays take one of the Lab's five palettes: Cyber, Acid, Sunset, Ultraviolet and Toxic. Turn ALGO
 on the Play view to pick one; it tints the scope, the bars and every page's display, and SAVE keeps it.

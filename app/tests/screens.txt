@@ -169,3 +169,19 @@ turn SELECT -2
 turn K2 -1
 tap GLO
 wait 30
+tap SEQ
+wait 30
+tap PLAY
+wait 700
+shot screen-seq.png
+tap PLAY
+tap REC
+wait 30
+key 7 down 120
+wait 30
+key 7 up
+wait 30
+shot screen-seq-rec.png
+tap REC
+tap SEQ
+wait 30
