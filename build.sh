@@ -3,9 +3,9 @@
 # Copyright (C) 2026 Charles Vestal (fm1-ctl's build.sh, the layout fm1-base's template expects)
 # Copyright (C) 2026 SPLNTR (splntrAVdesigns)
 # Build SPLFM with fm1-base (base/, a git submodule; see BUILDING.md).
-#   ./build.sh                    app/build/splfm.fwsc   (JieLi toolchain + AC79 SDK files)
-#   ./build.sh --release X.Y      app/build/splfm-X.Y.fwsc, identity FM-1_2577XXYYZZ
-#   ./build.sh --host             the host simulator: app/build/host/splfm_host
+#   ./build.sh                    app/build/splfm-mini1.fwsc   (JieLi toolchain + AC79 SDK files)
+#   ./build.sh --release X.Y      app/build/splfm-mini1-X.Y.fwsc, identity FM-1_2577XXYYZZ
+#   ./build.sh --host             the host simulator: app/build/host/splfm-mini1_host
 #   ./build.sh --web              the browser emulator: app/build/emu/
 #   ./build.sh --no-ble ...       without Bluetooth
 #   JIELI_TOOLCHAIN  JieLi Linux toolchain (unset: the pinned one base/tools/setup_toolchain.sh puts in base/.toolchain/)

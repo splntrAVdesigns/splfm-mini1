@@ -1,7 +1,7 @@
 # SPLFM's saved settings as a file over the companion services (fm1.toml companion = true, app.h APP_FILE_OBJS;
 # docs/COMPANION.md), as a page or tools/fm1_companion.py sends them: SysEx cmd 0x61 in the update's framing, each
 # request followed by the answer it gets. Run by tests/run_tests.sh:
-#   app/build/host/splfm_host app/tests/companion.txt app/build/host
+#   app/build/host/splfm-mini1_host app/tests/companion.txt app/build/host
 wait 300
 # list file 0: one file, "settings" (kind 6 settings, flags 3: read and write), empty, room 3840 bytes
 sysex F0 00 32 05 1B 00 00 00 00 00 00 7C 07 F7

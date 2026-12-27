@@ -1,6 +1,6 @@
 # The intro (app/ui.c draw_intro): 3.6 s after the boot screen, then the Play view; the keys play over it, and a
 # button ends it. Run by tests/run_tests.sh:
-#   app/build/host/splfm_host app/tests/intro.txt app/build/scenarios
+#   app/build/host/splfm-mini1_host app/tests/intro.txt app/build/scenarios
 wait 100
 expect intro 1
 shot intro-0.png

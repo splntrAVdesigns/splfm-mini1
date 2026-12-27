@@ -8,7 +8,7 @@
 #include <stdint.h>
 #include "plat.h"
 
-#define APP_NAME "SPLFM"
+#define APP_NAME "SPLFM-MINI1"
 #define APP_SPLASH_RGB RGB(34, 211, 238)   /* SPLNTR cyan #22D3EE */
 #define APP_SPLASH                        /* app_splash: the boot screen is the intro's first frame (app.c) */
 void app_splash(void);

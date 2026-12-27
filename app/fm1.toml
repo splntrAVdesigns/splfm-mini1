@@ -1,9 +1,9 @@
-# SPLFM's build settings (base/tools/build.py, via ./build.sh)
-name = "SPLFM"                 # APP_NAME is in app.h; this names the build's files (app/build/splfm.fwsc)
-title = "SPLFM"                # the name hubs and the installer show (else usb_manufacturer)
+# SPLFM-MINI1's build settings (base/tools/build.py, via ./build.sh)
+name = "SPLFM-MINI1"           # APP_NAME is in app.h; this names the build's files (app/build/splfm-mini1.fwsc)
+title = "SPLFM-MINI1"              # the name hubs and the installer show (else usb_manufacturer)
 id_prefix = "FM-1_2577"        # SPLFM's own package identity: dev FM-1_257700, releases FM-1_2577XXYYZZ
 usb_manufacturer = "SPLNTR"
-usb_product = "SPLFM FM-1"
+usb_product = "SPLFM-MINI1"
 o2 = ["core/splfm_core.c", "core/splfm_presets.c"]   # splfm-core, the DSP: compiled apart at -O2
 include = ["core"]             # splfm_core.h, for app.c
 words = "words.tsv"
@@ -12,13 +12,13 @@ ble_stack = "own"              # fm1-base's own BLE stack: no JieLi binary libra
 ble_central = true             # and the FM-1 connects to Bluetooth MIDI devices too
 companion = true               # the companion services: saved settings (later presets) as files for a page
 # the site (base/tools/make_site.py)
-tagline = "SPLNTR Lab's wavetable + FM synth, on the FM-1"
+tagline = "FM wavetable synth by SPLNTR, on the FM-1"
 repo = "https://github.com/splntrAVdesigns/splfm-mini1"
 licence = "MPL-2.0"
 credits = "Built on fm1-base (Charles Vestal) and felucca-bsp (Leo Kuroshita), MPL-2.0."
 # firmware.json, for firmware hubs (base/docs/FIRMWARE-JSON.md)
 author = "SPLNTR"
-description = "SPLFM, the wavetable + FM synth from the SPLNTR Lab, as firmware for the M-VAVE FM-1. Pre-alpha: the SPLFM Mini engine and its ten presets, the Lab's five pages on the knobs, and a live oscilloscope view."
+description = "SPLFM-MINI1, the FM wavetable synth from the SPLNTR Lab, as firmware for the M-VAVE FM-1. Pre-alpha: the SPLFM-MINI1 engine with POLY 4 / ECO 8, unison, sub and noise; the Lab's ten presets; the Lab's pages on the knobs, and a live oscilloscope view."
 tags = ["synth"]
 install = "https://www.splntr-microtools.com/lab/fm1"
 site = "https://www.splntr-microtools.com/lab"

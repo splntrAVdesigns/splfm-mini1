@@ -1,5 +1,5 @@
 # The manual's screenshots (app/docs/img): ./build.sh --host, then
-#   app/build/host/splfm_host app/tests/screens.txt app/docs/img
+#   app/build/host/splfm-mini1_host app/tests/screens.txt app/docs/img
 wait 900
 turn PRESET 8
 wait 1400

@@ -1,6 +1,6 @@
 # Phase F3's screen (app/ui.c): the Play view and the five pages, reached by their buttons; the knobs and switches
 # edit the engine; the displays' colors (ALGO on the Play view) are saved. Run by tests/run_tests.sh:
-#   app/build/host/splfm_host app/tests/ui.txt app/build/scenarios
+#   app/build/host/splfm-mini1_host app/tests/ui.txt app/build/scenarios
 wait 600
 expect page 0
 turn PRESET 8

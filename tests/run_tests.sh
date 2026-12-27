@@ -32,13 +32,13 @@ scenario() {
     printf '%s\n' "$log"
     [ $rc -eq 0 ] && ! printf '%s' "$log" | grep -q "EXPECTATIONS FAILED"
 }
-if [ -f $B/splfm.fwsc ]; then
-    run ota-entry sh -c "$CC -w -o $OUT/ota_test base/tests/ota_test.c && $OUT/ota_test $B/splfm.fwsc"
+if [ -f $B/splfm-mini1.fwsc ]; then
+    run ota-entry sh -c "$CC -w -o $OUT/ota_test base/tests/ota_test.c && $OUT/ota_test $B/splfm-mini1.fwsc"
     run update-loader sh -c "head -c 100000 $B/splfm.bin > $OUT/old_app.bin && \
         $PY base/tools/fm1pkg_make.py $OUT/old_app.bin $B/loader/ota.bin $OUT/old.fwsc >/dev/null && \
-        $CC -w -o $OUT/ldr_test base/tests/ldr_test.c && $OUT/ldr_test $OUT/old.fwsc $B/splfm.fwsc"
+        $CC -w -o $OUT/ldr_test base/tests/ldr_test.c && $OUT/ldr_test $OUT/old.fwsc $B/splfm-mini1.fwsc"
 else
-    echo "  skip update path (no $B/splfm.fwsc: ./build.sh)"
+    echo "  skip update path (no $B/splfm-mini1.fwsc: ./build.sh)"
 fi
 # splfm-core: the device build (float only: a double would be software maths on the FM-1) and the reference build
 C=$OUT/core
