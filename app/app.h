@@ -14,6 +14,10 @@
 void app_splash(void);
 #define APP_BLOCK 256u                   /* frames per audio block: 5.8 ms at 44.1 kHz */
 #define APP_TOUCH                        /* velocity and pressure from the keys (lib/touch.h) */
+#define APP_TICK                         /* app_tick: MIDI clock out to Bluetooth */
+void app_tick(void);
+#define APP_TICK_FAST                    /* app_tick_fast: MIDI clock out, on time (10 kHz) */
+void app_tick_fast(void);
 #define APP_BTDEV                        /* Bluetooth MIDI devices (lib/btdev.h) */
 #define APP_BLE_AT_BOOT (!splfm_ble_off())   /* Bluetooth at power-on: as the player left it (REC held) */
 int splfm_ble_off(void);

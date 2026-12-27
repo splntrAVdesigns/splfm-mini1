@@ -109,6 +109,7 @@ enum {
     SPLFM_MIDI_CH,                       /* 0 OMNI, 1..16 (the host's: the engine does not read it) */
     SPLFM_SCALE,                         /* 0..5: the Lab's MIN, PENT, MAJ, DOR, PHR, CHROM (CHROM: no lock; splfm_snap) */
     SPLFM_ROOT,                          /* 0..11: the scale's root, C .. B */
+    SPLFM_SYNC,                          /* 0 INT, 1 OUT (sends MIDI clock), 2 IN (follows one): the host's, not the engine's */
     SPLFM_NPARAM
 };
 #define SPLFM_NSYNC 17u
@@ -232,6 +233,9 @@ typedef struct {
         int32_t running, cur, k;         /* the clock runs; the arp's note sounding (-1); the next tick in its 8th */
         uint32_t tick, count, rng;
         float pos, off_in;               /* samples into this 8th; until the arp's note ends (<0: none) */
+        int32_t ext;                     /* the clock follows ticks from outside (splfm_ext_tick), not the tempo */
+        uint32_t nq;                     /* ext: the ticks to come, in samples from now (each with its swing) */
+        float q[8], ext_len;             /* ext: the ticks' length, as measured (samples) */
     } pl;
     /* the step sequencer, on the same clock (splfm_seq_*) */
     struct {
@@ -292,6 +296,11 @@ extern const char *const SPLFM_ARP_RATE_NAMES[6];
 void splfm_seq_step(splfm_t *s, uint32_t step, int32_t note, int acc);   /* note -1: a rest */
 void splfm_seq_len(splfm_t *s, uint32_t len);
 void splfm_seq_run(splfm_t *s, int on);
+/* an outside clock (MIDI clock, 24 a beat): splfm_ext(1), then each tick as it falls, `at` samples into the next
+ * block and `len` the length of a tick as measured. The arp and the sequencer step on those ticks (with the swing);
+ * nothing comes, nothing steps. splfm_ext(0): the tempo's clock again, on from the tick it had reached */
+void splfm_ext(splfm_t *s, int on);
+void splfm_ext_tick(splfm_t *s, float at, float len);
 /* a note in the scale (SPLFM_SCALE, SPLFM_ROOT): the nearest at or below it; CHROM: the note itself */
 int32_t splfm_snap(const splfm_t *s, int32_t note);
 extern const char *const SPLFM_SCALE_NAMES[6];

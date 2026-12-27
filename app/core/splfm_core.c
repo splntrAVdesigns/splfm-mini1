@@ -340,6 +340,7 @@ const splfm_param_t SPLFM_PARAMS[SPLFM_NPARAM] = {
     {"swing", 0, 0.5f, 0, 0},         {"arpMode", 0, 3, 0, 1},       {"arpRate", 0, 5, 3, 1},
     {"arpOct", 1, 4, 1, 1},           {"arpGate", 0.05f, 1, 0.8f, 0}, {"midiCh", 0, 16, 0, 1},
     {"scale", 0, 5, 5, 1},            {"root", 0, 11, 0, 1},
+    {"sync", 0, 2, 2, 1},
 };
 const char *const SPLFM_MT_NAMES[SPLFM_NMT] = {"PITCH", "WT POS", "FM AMT", "FM FB", "CUTOFF",
                                                "RES",   "LEVEL",  "WARP",   "SUB",   "NOISE"};
@@ -1786,6 +1787,7 @@ static void clock_reset(splfm_t *s)      /* from the top: the next tick now */
     s->pl.k = 0;
     s->pl.tick = 0;
     s->pl.count = 0;
+    s->pl.nq = 0;                        /* (an outside clock: from its next tick) */
 }
 void splfm_key(splfm_t *s, int32_t note, float vel, int down)
 {
@@ -1891,7 +1893,10 @@ void splfm_seq_run(splfm_t *s, int on)
         seq_stop_note(s);
     }
 }
-static float tick_len(const splfm_t *s) { return s->sr * 60.0f / (s->p[SPLFM_BPM] * 24.0f); }
+static float tick_len(const splfm_t *s)
+{
+    return s->pl.ext && s->pl.ext_len > 0 ? s->pl.ext_len : s->sr * 60.0f / (s->p[SPLFM_BPM] * 24.0f);
+}
 /* tick k of an 8th (0..11): when it falls, in samples from the 8th's start (the Lab's swingOffset: the 8th warped
  * piecewise-linearly so its off-beat 16th lands up to a third of a 16th late; no tick overtakes the next) */
 static float tick_at(const splfm_t *s, int32_t k, float dur)
@@ -1899,6 +1904,26 @@ static float tick_at(const splfm_t *s, int32_t k, float dur)
     float sw = s->p[SPLFM_SWING], p = (float)k / 12.0f, m = 0.5f + sw / 3.0f;
     float w = p < 0.5f ? p / 0.5f * m : m + (p - 0.5f) / 0.5f * (1.0f - m);
     return w * 12.0f * dur;
+}
+void splfm_ext(splfm_t *s, int on)
+{
+    if (!on == !s->pl.ext)
+        return;
+    if (!on)                             /* the tempo's clock: its next tick now */
+        s->pl.pos = tick_at(s, s->pl.k, tick_len(s));
+    s->pl.ext = on;
+    s->pl.nq = 0;
+}
+void splfm_ext_tick(splfm_t *s, float at, float len)
+{
+    uint32_t j;
+    if (len > 0)
+        s->pl.ext_len = len;
+    if (!s->pl.ext || !((s->pl.arp && s->pl.nheld) || s->sq.on) || s->pl.nq >= 8u)
+        return;                          /* (nothing on the clock: no tick to keep) */
+    j = (s->pl.k + s->pl.nq) % 12u;      /* (its place in its 8th: the swing's delay) */
+    len = tick_len(s);
+    s->pl.q[s->pl.nq++] = (at < 0 ? 0 : at) + tick_at(s, (int32_t)j, len) - (float)j * len;
 }
 static void arp_step(splfm_t *s)         /* the arp's next note (the Lab's arpPick, over ARP_OCT octaves) */
 {
@@ -1963,7 +1988,8 @@ static void seq_tick(splfm_t *s)         /* the sequencer's next step (the Lab's
 /* the clock's next event, in samples from now (a tick or a note ending), or n when none falls in the block */
 static uint32_t clock_next(const splfm_t *s, uint32_t n, float dur)
 {
-    float t = s->pl.running ? tick_at(s, s->pl.k, dur) - s->pl.pos : (float)n;
+    float t = !s->pl.running ? (float)n : !s->pl.ext ? tick_at(s, s->pl.k, dur) - s->pl.pos :
+              s->pl.nq ? s->pl.q[0] : (float)n;
     if (s->pl.off_in >= 0 && s->pl.off_in < t)
         t = s->pl.off_in;
     if (s->sq.off_in >= 0 && s->sq.off_in < t)
@@ -1971,6 +1997,15 @@ static uint32_t clock_next(const splfm_t *s, uint32_t n, float dur)
     if (t <= 0)
         return 0;
     return t >= (float)n ? n : (uint32_t)t + ((float)(uint32_t)t < t);
+}
+static void clock_tick(splfm_t *s)       /* a tick: what steps on it */
+{
+    uint32_t rt = ARP_TICKS[iround(clampf(s->p[SPLFM_ARP_RATE], 0, 5))];
+    if (s->pl.arp && s->pl.nheld && s->pl.tick % rt == 0u)
+        arp_step(s);
+    if (s->sq.on && s->pl.tick % 6u == 0u)
+        seq_tick(s);
+    s->pl.tick++;
 }
 static void clock_go(splfm_t *s, uint32_t m, float dur)   /* m samples on; then what falls due */
 {
@@ -1986,14 +2021,22 @@ static void clock_go(splfm_t *s, uint32_t m, float dur)   /* m samples on; then 
     }
     if (!s->pl.running)
         return;
+    if (s->pl.ext) {                     /* an outside clock: its ticks as they fall */
+        uint32_t i;
+        for (i = 0; i < s->pl.nq; i++)
+            s->pl.q[i] -= (float)m;
+        while (s->pl.nq && s->pl.q[0] <= 0) {
+            clock_tick(s);
+            for (i = 1; i < s->pl.nq; i++)
+                s->pl.q[i - 1u] = s->pl.q[i];
+            s->pl.nq--;
+            s->pl.k = s->pl.k + 1 == 12 ? 0 : s->pl.k + 1;
+        }
+        return;
+    }
     s->pl.pos += (float)m;
     while (tick_at(s, s->pl.k, dur) <= s->pl.pos) {
-        uint32_t rt = ARP_TICKS[iround(clampf(s->p[SPLFM_ARP_RATE], 0, 5))];
-        if (s->pl.arp && s->pl.nheld && s->pl.tick % rt == 0u)
-            arp_step(s);
-        if (s->sq.on && s->pl.tick % 6u == 0u)
-            seq_tick(s);
-        s->pl.tick++;
+        clock_tick(s);
         if (++s->pl.k == 12) {           /* the next 8th: its own count from 0 (the floats stay small) */
             s->pl.k = 0;
             s->pl.pos -= 12.0f * dur;

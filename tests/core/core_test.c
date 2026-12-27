@@ -1103,6 +1103,74 @@ static void test_seq(void)
     splfm_set(&s, SPLFM_SCALE, 1), splfm_set(&s, SPLFM_ROOT, 0);   /* PENT on C: C Eb F G Bb */
     CHECK(splfm_snap(&s, 62) == 60 && splfm_snap(&s, 64) == 63 && splfm_snap(&s, 71) == 70, "PENT snap");
 }
+static void test_ext(void)
+{
+    static float l[1], r[1];
+    const float len = 44100.0f * 60 / 100 / 24;   /* an outside clock at 100 BPM (this core's tempo: 120) */
+    uint32_t i, k, at[8], n = 0, fed = 0;
+    fresh();
+    for (i = 0; i < 4; i++)
+        splfm_seq_step(&s, i, 60 + (int32_t)i, 0);
+    splfm_seq_len(&s, 4);
+    splfm_ext(&s, 1);
+    splfm_seq_run(&s, 1);
+    /* ticks fed a block ahead, each where it falls (37 samples into its block): the steps on every 6th, to the sample */
+    for (k = 0; k < (uint32_t)(len * 30); k += 128) {
+        while (fed * len < (float)(k + 128)) {
+            splfm_ext_tick(&s, fed * len - (float)k + 37.0f, len);
+            fed++;
+        }
+        for (i = 0; i < 128; i++) {
+            int32_t was = s.sq.cur;
+            splfm_process(&s, l, r, 1);
+            if (s.sq.cur >= 0 && s.sq.cur != was && n < 8)
+                at[n++] = k + i;
+        }
+    }
+    CHECK(n >= 5, "EXT steps: %u", n);
+    for (i = 0; i < n && i < 5; i++)
+        CHECK(fabs((double)at[i] - (double)(i * 6u * len + 37.0f)) <= 1.0, "EXT step %u at %u, not %g", i, at[i],
+              (double)(i * 6u * len + 37.0f));
+    /* the gate from the measured length, not the tempo */
+    CHECK(fabs((double)s.sq.off_in) <= 0.8 * 6 * len + 1, "EXT gate %g", (double)s.sq.off_in);
+    /* no ticks: nothing steps */
+    {
+        int32_t shown = s.sq.shown;
+        for (k = 0; k < (uint32_t)(len * 12); k++)
+            splfm_process(&s, l, r, 1);
+        CHECK(s.sq.shown == shown, "EXT stepped with no ticks");
+    }
+    /* the tempo's clock again: on from where it was, at once */
+    splfm_ext(&s, 0);
+    {
+        int32_t shown = s.sq.shown;
+        for (k = 0; k < (uint32_t)(len * 7); k++)
+            splfm_process(&s, l, r, 1);
+        CHECK(s.sq.shown != shown, "EXT off: no step");
+    }
+    /* swing: the off-beat 16th's tick late by a third of a 16th at 0.5 */
+    fresh();
+    for (i = 0; i < 2; i++)
+        splfm_seq_step(&s, i, 60 + (int32_t)i, 0);
+    splfm_seq_len(&s, 2);
+    splfm_set(&s, SPLFM_SWING, 0.5f);
+    splfm_ext(&s, 1);
+    splfm_seq_run(&s, 1);
+    n = 0, fed = 0;
+    for (k = 0; k < (uint32_t)(len * 10); k += 128) {
+        while (fed * len < (float)(k + 128)) {
+            splfm_ext_tick(&s, fed * len - (float)k, len);
+            fed++;
+        }
+        for (i = 0; i < 128; i++) {
+            int32_t was = s.sq.cur;
+            splfm_process(&s, l, r, 1);
+            if (s.sq.cur >= 0 && s.sq.cur != was && n < 8)
+                at[n++] = k + i;
+        }
+    }
+    CHECK(n >= 2 && fabs((double)at[1] - (6.0 + 2.0) * len) <= 1.0, "EXT swing: %u, not %g", n >= 2 ? at[1] : 0, 8.0 * len);
+}
 static void test_arp(void)
 {
     int32_t nt[32];
@@ -1198,6 +1266,7 @@ int main(void)
     test_fx();
     test_arp();
     test_seq();
+    test_ext();
     printf("core: %d/%d checks passed\n", checks - fails, checks);
     return fails ? 1 : 0;
 }
