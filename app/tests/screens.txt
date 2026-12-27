@@ -9,6 +9,14 @@ shot screen-play.png
 tap EDIT
 wait 60
 shot screen-osc.png
+turn SELECT 7
+wait 200
+turn ALGO 1
+wait 60
+shot screen-osc-growl.png
+turn ALGO -1
+turn SELECT -7
+wait 200
 tap SEL
 wait 60
 shot screen-fm.png

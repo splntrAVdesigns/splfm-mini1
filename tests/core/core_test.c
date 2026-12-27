@@ -460,6 +460,75 @@ static void test_sub_noise(void)
     CHECK(pk == 0.0f, "the noise outlasts its note's release (%g)", pk);
 }
 
+/* the wavetable bank: every table builds, peak-normalised and finite, each its own sound; a table change fades the
+ * voices out, waits for the build and fades them in; warp moves the sound, stays finite */
+static splfm_wt_t wt2[SPLFM_WT_LEN];
+static void test_bank(void)
+{
+    uint32_t id, m, f, i;
+    static float x[4096];
+    double prev = 0;
+    for (id = 0; id < SPLFM_NTABLES; id++) {
+        int32_t pk_all = 0;
+        double sig = 0;
+        splfm_table_build(wt2, pool.scratch, id);
+        for (m = 0; m < SPLFM_WT_MIPS; m++)
+            for (f = 0; f < SPLFM_WT_FRAMES; f++) {
+                const splfm_wt_t *t = wt2 + (m * SPLFM_WT_FRAMES + f) * (SPLFM_WT_SIZE + 1u);
+                int32_t pk = 0;
+                for (i = 0; i < SPLFM_WT_SIZE; i++)
+                    pk = t[i] > pk ? t[i] : -t[i] > pk ? -t[i] : pk;
+                CHECK(pk >= 32700, "table %s mip %u frame %u: peak %d", SPLFM_TABLE_NAMES[id], m, f, pk);
+                CHECK(t[SPLFM_WT_SIZE] == t[0], "table %s: guard sample", SPLFM_TABLE_NAMES[id]);
+                pk_all = pk > pk_all ? pk : pk_all;
+            }
+        for (i = 0; i < SPLFM_WT_SIZE; i++)   /* a fingerprint of frame 16 of the fullest level */
+            sig += (double)wt2[16u * (SPLFM_WT_SIZE + 1u) + i] * (double)(i % 7u + 1u);
+        CHECK(id == 0 || sig != prev, "table %s is the same as the one before", SPLFM_TABLE_NAMES[id]);
+        prev = sig;
+    }
+    splfm_table_build(wt2, pool.scratch, 0);
+    for (i = 0; i < SPLFM_WT_LEN; i++)
+        if (wt2[i] != wt[i])
+            break;
+    CHECK(i == SPLFM_WT_LEN, "table 0 from the bank is not the website's table");
+
+    /* a change: out in 5 ms, then the host's build, then in */
+    splfm_table_build(wt2, pool.scratch, 0);
+    splfm_init(&s, SR, wt2, pool.d[0], pool.d[1]);
+    splfm_set(&s, SPLFM_SUSTAIN, 1.0f);
+    splfm_note_on(&s, 57, 1.0f);
+    render_mono(x, 1024);
+    CHECK(splfm_table_wanted(&s) < 0, "a table wanted with none asked for");
+    splfm_set(&s, SPLFM_TABLE, 8.0f);
+    render_mono(x, 512);                 /* 11.6 ms: down by now */
+    CHECK(splfm_table_wanted(&s) == 8, "table 8 not wanted (%d)", splfm_table_wanted(&s));
+    for (i = 256; i < 512u; i++)
+        CHECK(fabsf(x[i]) < 1e-6f, "not silent while the table is built (%g at %u)", x[i], i);   /* (the filter's tail) */
+    splfm_table_build(wt2, pool.scratch, 8);
+    splfm_table_done(&s, 8);
+    render_mono(x, 2048);
+    CHECK(s.tfade == 1.0f && fabsf(x[2000]) + fabsf(x[1990]) + fabsf(x[1980]) > 0.0f, "not back after the build");
+    {                                    /* warp: each mode changes the sound and stays finite */
+        static float y[2048];
+        uint32_t w;
+        for (w = 1; w <= 3u; w++) {
+            double d = 0;
+            splfm_set(&s, SPLFM_WARP, 0.0f);
+            splfm_set(&s, SPLFM_WARP_AMT, 0.8f);
+            render_mono(x, 2048);
+            splfm_set(&s, SPLFM_WARP, (float)w);
+            render_mono(y, 2048);
+            for (i = 0; i < 2048u; i++) {
+                CHECK(is_finite(y[i]) && fabsf(y[i]) < 1.5f, "warp %u sample %u: %g", w, i, y[i]);
+                d += fabs((double)y[i]) - fabs((double)x[i]);
+            }
+            CHECK(fabs(d) > 0.0, "warp %u changes nothing", w);
+        }
+    }
+    splfm_table_build(wt, pool.scratch, 0);   /* (the others' tables back) */
+}
+
 int main(void)
 {
     splfm_tables(wt, pool.scratch);
@@ -474,6 +543,7 @@ int main(void)
     test_fx_exact();
     test_poly();
     test_sub_noise();
+    test_bank();
     printf("core: %d/%d checks passed\n", checks - fails, checks);
     return fails ? 1 : 0;
 }

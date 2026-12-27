@@ -20,7 +20,18 @@ expect param0 700
 shot ui-osc-turned.png
 turn SELECT 1
 wait 30
-expect param4 -1000
+expect param34 1000
+wait 100
+expect table 1
+shot ui-osc-pwm.png
+turn ALGO 1
+wait 30
+expect param35 1000
+shot ui-osc-sync.png
+turn ALGO -1
+turn SELECT -1
+wait 100
+expect table 0
 tap SEL
 wait 30
 expect page 2
@@ -31,6 +42,12 @@ expect page 3
 shot ui-env.png
 turn K4 10
 wait 30
+turn SELECT 1
+wait 30
+expect param5 0
+turn SELECT 1
+wait 30
+expect param5 1000
 tap LFO
 wait 30
 expect page 4
@@ -117,6 +134,15 @@ expect engine25 4000
 turn K3 -60
 wait 30
 expect param27 0
+turn ALGO 1
+wait 30
+expect param4 -1000
+turn ALGO -1
+wait 30
+expect param4 -2000
+turn K4 30
+wait 30
+expect param36 300
 midi 90 30 64
 midi 90 34 64
 midi 90 37 64

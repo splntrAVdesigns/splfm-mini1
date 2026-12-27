@@ -34,7 +34,7 @@ scenario() {
 }
 if [ -f $B/splfm-mini1.fwsc ]; then
     run ota-entry sh -c "$CC -w -o $OUT/ota_test base/tests/ota_test.c && $OUT/ota_test $B/splfm-mini1.fwsc"
-    run update-loader sh -c "head -c 100000 $B/splfm.bin > $OUT/old_app.bin && \
+    run update-loader sh -c "head -c 100000 $B/splfm-mini1.bin > $OUT/old_app.bin && \
         $PY base/tools/fm1pkg_make.py $OUT/old_app.bin $B/loader/ota.bin $OUT/old.fwsc >/dev/null && \
         $CC -w -o $OUT/ldr_test base/tests/ldr_test.c && $OUT/ldr_test $OUT/old.fwsc $B/splfm-mini1.fwsc"
 else
@@ -67,7 +67,7 @@ fi
 run host-build sh build.sh --host
 mkdir -p $B/scenarios
 for t in basic companion engine ui intro; do
-    run "scenario-$t" scenario $B/host/splfm_host app/tests/$t.txt $B/scenarios
+    run "scenario-$t" scenario $B/host/splfm-mini1_host app/tests/$t.txt $B/scenarios
 done
 run host-build-usb sh build.sh --host --no-ble
 [ $FAIL -eq 0 ] && echo "all tests passed" || echo "TESTS FAILED"

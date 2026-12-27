@@ -49,8 +49,14 @@ EXPORT("bend") void w_bend(float st) { splfm_bend(&syn, st); }
 EXPORT("begin") void w_begin(void) { splfm_voice_begin(&syn); }
 EXPORT("render") void w_render(int n)     /* n frames (1..128) into out() */
 {
+    static float tscratch[SPLFM_TABLES_SCRATCH];   /* (a table to build: here, between renders; the voices faded) */
     if (n > 0 && n <= (int)SPLFM_BLOCK)
         splfm_voice_render(&syn, buf, (uint32_t)n);
+    if (splfm_table_wanted(&syn) >= 0) {
+        uint32_t t = (uint32_t)splfm_table_wanted(&syn);
+        splfm_table_build(wt, tscratch, t);
+        splfm_table_done(&syn, t);
+    }
 }
 EXPORT("out") float *w_out(void) { return buf; }
 EXPORT("state_ok") int w_state_ok(void)   /* the recursive state is finite (the tests' latch check) */
