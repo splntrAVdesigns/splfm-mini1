@@ -220,6 +220,124 @@ tap ARP
 wait 30
 expect arp 0
 expect arp_notes 0
+# SEQ: the step sequencer (the Lab's starter groove at first); PLAY starts and stops it, from any page
+tap SEQ
+wait 30
+expect page 15
+expect seq_len 16
+expect seq_note1 60
+expect seq_acc1 1
+expect seq_note2 -1
+tap PLAY
+wait 300
+expect seq 1
+tap HOME
+wait 30
+expect page 0
+expect seq 1
+tap PLAY
+wait 30
+expect seq 0
+tap SEQ
+wait 30
+expect page 15
+# REC on the SEQ page: step entry. Each key fills the next step (a hard press accents it); SEL, or OCT- and OCT+
+# together, a rest (the octave unchanged)
+listen
+tap REC
+wait 30
+said REC STEP 1
+expect seq_rec 1
+key 7 down 60
+wait 30
+key 7 up
+key 9 down 120
+wait 30
+key 9 up
+tap SEL
+wait 30
+press OCT-
+wait 20
+press OCT+
+wait 20
+release OCT-
+release OCT+
+wait 30
+key 4 down 60
+wait 30
+key 4 up
+wait 30
+expect page 15
+expect octave 0
+expect seq_note1 60
+expect seq_acc1 0
+expect seq_note2 62
+expect seq_acc2 1
+expect seq_note3 -1
+expect seq_note4 -1
+expect seq_note5 57
+expect seq_cur 6
+tap REC
+wait 30
+said REC OFF
+expect seq_rec 0
+# K1 the step, K2 its note (from a rest: the note before it), K3 its accent, K4 the length
+turn K1 -2
+wait 30
+expect seq_cur 4
+turn K2 1
+turn K3 1
+wait 30
+expect seq_note4 62
+expect seq_acc4 1
+turn K2 -60
+wait 30
+expect seq_note4 -1
+turn K2 1
+turn K4 -12
+wait 30
+expect seq_len 4
+expect dirty 1
+# the scale and root, on GLOBAL's switches: the keys play in it (and so fill steps in it). MIN on D: C# is C
+tap GLO
+wait 30
+expect page 13
+turn SELECT 1
+turn ALGO 2
+wait 30
+expect engine92 0
+expect engine93 2000
+tap SEQ
+wait 30
+tap REC
+key 8 down 60
+wait 30
+key 8 up
+tap REC
+wait 30
+expect seq_note1 60
+tap GLO
+wait 30
+turn SELECT -1
+turn ALGO -2
+wait 30
+expect engine92 5000
+expect engine93 0
+# the pattern, its length, the scale are kept with SAVE
+tap SAVE
+wait 30
+reboot
+wait 1200
+expect seq_len 4
+expect seq_note4 62
+expect seq_acc4 1
+expect seq_note1 60
+expect engine92 5000
+tap SEQ
+wait 30
+tap SEQ
+wait 30
+expect page 0
 # Phase F2b: VOICE, OSC's second page (EDIT on OSC); EDIT again: the Play view
 midi 80 30 00
 wait 30

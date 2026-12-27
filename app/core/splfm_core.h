@@ -107,9 +107,12 @@ enum {
     SPLFM_ARP_OCT,                       /* 1..4 octaves */
     SPLFM_ARP_GATE,                      /* 0.05..1 of a step */
     SPLFM_MIDI_CH,                       /* 0 OMNI, 1..16 (the host's: the engine does not read it) */
+    SPLFM_SCALE,                         /* 0..5: the Lab's MIN, PENT, MAJ, DOR, PHR, CHROM (CHROM: no lock; splfm_snap) */
+    SPLFM_ROOT,                          /* 0..11: the scale's root, C .. B */
     SPLFM_NPARAM
 };
 #define SPLFM_NSYNC 17u
+#define SPLFM_STEPS 16u
 extern const char *const SPLFM_SYNC_NAMES[SPLFM_NSYNC];  /* "OFF", "1/32", "1/16T", .. "4 BARS" */
 #define SPLFM_MOD_SRC(i) (SPLFM_MOD_BASE + 3u * (uint32_t)(i))       /* 0 off, 1 MOD ENV, 2 LFO 1, 3 LFO 2 */
 #define SPLFM_MOD_DEST(i) (SPLFM_MOD_BASE + 3u * (uint32_t)(i) + 1u) /* a target */
@@ -230,6 +233,15 @@ typedef struct {
         uint32_t tick, count, rng;
         float pos, off_in;               /* samples into this 8th; until the arp's note ends (<0: none) */
     } pl;
+    /* the step sequencer, on the same clock (splfm_seq_*) */
+    struct {
+        int8_t note[SPLFM_STEPS];        /* each step's note, -1 a rest */
+        uint16_t acc;                    /* the accented steps (bit i: step i) */
+        uint32_t len;                    /* 1..SPLFM_STEPS */
+        int32_t on, step, cur;           /* playing; the next step; its note sounding (-1) */
+        int32_t shown;                   /* the step played last (-1: none yet): the FM-1's playhead */
+        float off_in;                    /* until that note ends (<0: none) */
+    } sq;
 } splfm_t;
 
 /* fill the wavetables (once, at boot: about 1 M multiply-adds). scratch: SPLFM_TABLES_SCRATCH floats of working
@@ -274,6 +286,16 @@ void splfm_arp(splfm_t *s, int32_t state);              /* 0 off, 1 on, 2 latch 
 void splfm_play(splfm_t *s, float *mono, uint32_t n);   /* splfm_voice_begin + splfm_voice_render, with the clock */
 extern const char *const SPLFM_ARP_MODE_NAMES[4];
 extern const char *const SPLFM_ARP_RATE_NAMES[6];
+
+/* the sequencer (the Lab's: a 16th a step, the gate 0.8 of a step, an accent at full velocity, else 0.72). It plays
+ * from step 0 when started, on the clock the arp uses (if the arp is running it keeps time with it) */
+void splfm_seq_step(splfm_t *s, uint32_t step, int32_t note, int acc);   /* note -1: a rest */
+void splfm_seq_len(splfm_t *s, uint32_t len);
+void splfm_seq_run(splfm_t *s, int on);
+/* a note in the scale (SPLFM_SCALE, SPLFM_ROOT): the nearest at or below it; CHROM: the note itself */
+int32_t splfm_snap(const splfm_t *s, int32_t note);
+extern const char *const SPLFM_SCALE_NAMES[6];
+extern const char *const SPLFM_NOTE_NAMES[12];
 
 /* the latest note's pitch in Hz (the FM-1's scope follows it), and the voices sounding */
 float splfm_freq(const splfm_t *s);
