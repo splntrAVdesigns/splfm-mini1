@@ -321,7 +321,20 @@ const splfm_param_t SPLFM_PARAMS[SPLFM_NPARAM] = {
     {"noiseLevel", 0, 1, 0, 0},       {"noiseColor", 0, 1, 0.3f, 0}, {"noiseTrack", 0, 1, 0, 0},
     {"table", 0, SPLFM_NTABLES - 1, 0, 1}, {"warp", 0, 3, 0, 1},      {"warpAmt", 0, 1, 0, 0},
     {"filterType", 0, 4, 0, 1},       {"filterDrive", 0, 1, 0, 0},   {"keyTrack", 0, 1, 0, 0},
+    {"menvAttack", 0.001f, 2, 0.001f, 0}, {"menvDecay", 0.01f, 4, 0.4f, 0}, {"menvSustain", 0, 1, 0, 0},
+    {"menvRelease", 0.005f, 4, 0.3f, 0}, {"menvDest", 0, SPLFM_NMT - 1, SPLFM_MT_CUTOFF, 1}, {"menvAmt", -1, 1, 0, 0},
+    {"mod1Src", 0, SPLFM_NMSRC - 1, 0, 1}, {"mod1Dest", 0, SPLFM_NMT - 1, SPLFM_MT_CUTOFF, 1}, {"mod1Amt", -1, 1, 0, 0},
+    {"mod2Src", 0, SPLFM_NMSRC - 1, 0, 1}, {"mod2Dest", 0, SPLFM_NMT - 1, SPLFM_MT_CUTOFF, 1}, {"mod2Amt", -1, 1, 0, 0},
+    {"mod3Src", 0, SPLFM_NMSRC - 1, 0, 1}, {"mod3Dest", 0, SPLFM_NMT - 1, SPLFM_MT_CUTOFF, 1}, {"mod3Amt", -1, 1, 0, 0},
+    {"mod4Src", 0, SPLFM_NMSRC - 1, 0, 1}, {"mod4Dest", 0, SPLFM_NMT - 1, SPLFM_MT_CUTOFF, 1}, {"mod4Amt", -1, 1, 0, 0},
+    {"mod5Src", 0, SPLFM_NMSRC - 1, 0, 1}, {"mod5Dest", 0, SPLFM_NMT - 1, SPLFM_MT_CUTOFF, 1}, {"mod5Amt", -1, 1, 0, 0},
+    {"mod6Src", 0, SPLFM_NMSRC - 1, 0, 1}, {"mod6Dest", 0, SPLFM_NMT - 1, SPLFM_MT_CUTOFF, 1}, {"mod6Amt", -1, 1, 0, 0},
+    {"mod7Src", 0, SPLFM_NMSRC - 1, 0, 1}, {"mod7Dest", 0, SPLFM_NMT - 1, SPLFM_MT_CUTOFF, 1}, {"mod7Amt", -1, 1, 0, 0},
+    {"mod8Src", 0, SPLFM_NMSRC - 1, 0, 1}, {"mod8Dest", 0, SPLFM_NMT - 1, SPLFM_MT_CUTOFF, 1}, {"mod8Amt", -1, 1, 0, 0},
 };
+const char *const SPLFM_MT_NAMES[SPLFM_NMT] = {"PITCH", "WT POS", "FM AMT", "FM FB", "CUTOFF",
+                                               "RES",   "LEVEL",  "WARP",   "SUB",   "NOISE"};
+const char *const SPLFM_MSRC_NAMES[SPLFM_NMSRC] = {"OFF", "MOD ENV", "LFO"};
 
 /* the fx targets from the fx parameters (engine.ts set()) */
 static void fx_targets(splfm_t *s, float *drive, float *dry, float *wet, float *fb, float *dt)
@@ -464,6 +477,7 @@ static void trigger(splfm_t *s, splfm_voice_t *v, int32_t n, float vel, int retr
     if (retrigger) {
         v->stage = 1;                    /* attack rises from the current level: no click */
         v->mod_env = 1;
+        v->mstage = 1;                   /* (the MOD ENV too) */
         if (v->env < K(0.0001)) {
             uint32_t u;
             v->phase[0] = 0;             /* the centre copy from 0, as the website's voice; the others anywhere
@@ -624,7 +638,7 @@ static real maxr(real a, real b) { return a > b ? a : b; }
 /* what a span shares across its voices */
 typedef struct {
     real attack_inc, decay_coef, rel_coef, mod_decay_coef, sustain;
-    real lfo_pitch, ratio, ff, index, fb, gain, openv;
+    real lfo_pitch, mod_pitch, ratio, ff, index, fb, gain, openv;
     int32_t fi, nu;
     real mul[SPLFM_MAX_UNISON], ug, pan[SPLFM_MAX_UNISON];   /* the copies' pitch ratios, level, place */
     int side;
@@ -638,6 +652,101 @@ typedef struct {
     int need_side;                       /* a voice writes the side this span */
     real wk;                             /* sync: the ratio; bend: the curve */
 } span_t;
+
+/* the modulation's span: the routes in use, the sources shared by the voices, and the bases the targets move from */
+typedef struct {
+    uint32_t nr;
+    int32_t src[SPLFM_MOD_SLOTS + 1u], dest[SPLFM_MOD_SLOTS + 1u];   /* (the MOD ENV's own route and the matrix's) */
+    real amt[SPLFM_MOD_SLOTS + 1u];
+    real lfo;                            /* the LFO, -1..1 (before its own AMOUNT: the matrix has its own) */
+    real att, dec, rel, sus;             /* the MOD ENV over the span: attack's rise, decay's and release's factor */
+    real wt, fm, fc;                     /* WT POS, FM AMT and the cutoff with the LFO's own route, unclamped */
+} modspan_t;
+
+static void filter_coefs(real g, real k, real *a1, real *a2, real *a3);
+static real clampr(real x, real lo, real hi) { return x < lo ? lo : x > hi ? hi : x; }
+
+/* the voice's MOD ENV through the span (with its note: let go when the note is), its middle returned */
+static real menv_step(splfm_voice_t *v, const modspan_t *m)
+{
+    real a = v->menv, b;
+    if (v->stage == 0 || v->stage == 3) {
+        b = a * m->rel;
+    } else if (v->mstage == 1) {
+        b = a + m->att;
+        if (b >= 1) {
+            b = 1;
+            v->mstage = 2;
+        }
+    } else {
+        b = m->sus + (a - m->sus) * m->dec;
+    }
+    FLUSH(b);
+    if (bad(b))
+        b = 0;
+    v->menv = b;
+    return (a + b) * K(0.5);
+}
+
+/* the span's fields a voice's modulation moves: kept, field by field (the core has no memcpy), and put back after it */
+typedef struct {
+    real mod_pitch, ff, index, fb, gain, fc, kk, a1, a2, a3, b1, b2, b3, wk, sub, noise;
+    int32_t fi;
+} vpart_t;
+static void vp_swap(vpart_t *d, span_t *c, int keep)   /* keep: span -> d; else d -> span */
+{
+#define VP(f) do { if (keep) d->f = c->f; else c->f = d->f; } while (0)
+    VP(mod_pitch); VP(ff); VP(index); VP(fb); VP(gain); VP(fc); VP(kk); VP(a1); VP(a2); VP(a3);
+    VP(b1); VP(b2); VP(b3); VP(wk); VP(sub); VP(noise); VP(fi);
+#undef VP
+}
+
+/* the voice's targets moved, in the span itself (its fields kept in sv first): 0 when nothing moves them (the span
+ * untouched, so the voice sounds as it does without the matrix, to the bit) */
+static int mod_voice(const splfm_t *s, span_t *o, const modspan_t *m, real me, vpart_t *sv)
+{
+    real mo[SPLFM_NMT] = {0};
+    uint32_t i;
+    int any = 0;
+    for (i = 0; i < m->nr; i++)
+        mo[m->dest[i]] += (m->src[i] == 1 ? me : m->lfo) * m->amt[i];
+    for (i = 0; i < SPLFM_NMT; i++)
+        any |= mo[i] != 0;
+    if (!any)
+        return 0;
+    vp_swap(sv, o, 1);
+    o->mod_pitch = mo[SPLFM_MT_PITCH] * 24;
+    if (mo[SPLFM_MT_WT_POS] != 0) {
+        real wt = clampr(m->wt + mo[SPLFM_MT_WT_POS], 0, 1) * (real)(FRAMES - 1u);
+        o->fi = (int32_t)R_FLOOR(wt);
+        if (o->fi > (int32_t)FRAMES - 2)
+            o->fi = (int32_t)FRAMES - 2;
+        o->ff = wt - o->fi;
+    }
+    if (mo[SPLFM_MT_FM_AMT] != 0)
+        o->index = maxr(0, m->fm + mo[SPLFM_MT_FM_AMT]) * K(3.2);
+    if (mo[SPLFM_MT_FM_FB] != 0)
+        o->fb = clampr(s->s_fb + mo[SPLFM_MT_FM_FB], 0, 1) * K(1.2);
+    if (mo[SPLFM_MT_CUTOFF] != 0 || mo[SPLFM_MT_RES] != 0) {
+        real sr = s->sr, fc = clampr(m->fc * R_EXP2(mo[SPLFM_MT_CUTOFF] * 7), 30, sr * K(0.45)), g = R_TAN(R_PI * fc / sr);
+        o->fc = fc;
+        o->kk = 2 - K(1.9) * clampr(s->s_res + mo[SPLFM_MT_RES], 0, 1);
+        filter_coefs(g, o->kk, &o->a1, &o->a2, &o->a3);
+        if (o->ftype == 1)
+            filter_coefs(g, K(1.41421356), &o->b1, &o->b2, &o->b3);
+    }
+    if (mo[SPLFM_MT_LEVEL] != 0)
+        o->gain = sv->gain * clampr(1 + mo[SPLFM_MT_LEVEL], 0, 2);
+    if (mo[SPLFM_MT_WARP] != 0 && o->warp) {
+        real w = clampr((real)s->p[SPLFM_WARP_AMT] + mo[SPLFM_MT_WARP], 0, 1);
+        o->wk = o->warp == 3 ? 1 / (1 + w * 7) : 1 + w * 7;
+    }
+    if (mo[SPLFM_MT_SUB] != 0)
+        o->sub = clampr(sv->sub + mo[SPLFM_MT_SUB], 0, 1);
+    if (mo[SPLFM_MT_NOISE] != 0)
+        o->noise = clampr(sv->noise + mo[SPLFM_MT_NOISE], 0, 1);
+    return 1;
+}
 
 /* the unison copies: places t in [-1, 1], the centre first (copy 0 is the website's voice), then outwards */
 static void unison(splfm_t *s, span_t *c)
@@ -836,7 +945,7 @@ static void voice_one(splfm_t *s, splfm_voice_t *v, const span_t *c, float *mid,
     const splfm_wt_t *tA, *tB;
     subn_t sn;
     semis = (real)(v->note - 69) + (real)p[SPLFM_SEMI] + (real)p[SPLFM_OCTAVE] * 12 + s->s_fine / 100 + (real)s->bend +
-            c->lfo_pitch;
+            c->lfo_pitch + c->mod_pitch;
     target = 440 * R_EXP2(semis / 12);
     v->freq += (target - v->freq) * K(0.5);
     f = v->freq;
@@ -968,9 +1077,10 @@ void splfm_voice_render(splfm_t *s, float *out, uint32_t n)   /* render(): one s
     const float *p = s->p;
     uint32_t i, k;
     int32_t dest, shape, ri, first = 1;
-    real lfo_now, fc, wt;
+    real lfo_now, lfo_raw, fc, wt;
     pinc_t lfo_inc;
     span_t c;
+    modspan_t m;
     float *side;
     if (!n)
         return;
@@ -1015,11 +1125,14 @@ void splfm_voice_render(splfm_t *s, float *out, uint32_t n)   /* render(): one s
     lfo_inc = PINC((real)p[SPLFM_LFO_RATE] / sr);
 
     /* block-rate modulation */
-    lfo_now = lfo(s, shape) * s->s_lfoamt;
+    lfo_raw = lfo(s, shape);
+    lfo_now = lfo_raw * s->s_lfoamt;
     c.lfo_pitch = dest == 1 ? lfo_now * 2 : 0;
+    c.mod_pitch = 0;
 
     /* the filter's coefficients, once a span */
     fc = s->s_cutoff * (dest == 3 ? R_EXP2(lfo_now * K(2.5)) : 1);
+    m.fc = fc;
     fc = fc < 30 ? 30 : fc > sr * K(0.45) ? sr * K(0.45) : fc;
     c.fc = fc;
     c.kk = 2 - K(1.9) * s->s_res;
@@ -1035,12 +1148,14 @@ void splfm_voice_render(splfm_t *s, float *out, uint32_t n)   /* render(): one s
     c.ktrack = p[SPLFM_KEY_TRACK];
 
     wt = s->s_wt + (dest == 0 ? lfo_now * K(0.5) : 0);
+    m.wt = wt;
     wt = (wt < 0 ? 0 : wt > 1 ? 1 : wt) * (real)(FRAMES - 1u);
     c.fi = (int32_t)R_FLOOR(wt);
     if (c.fi > (int32_t)FRAMES - 2)
         c.fi = (int32_t)FRAMES - 2;
     c.ff = wt - c.fi;
-    c.index = (s->s_fm + (dest == 2 ? lfo_now * K(0.5) : 0)) * K(3.2);
+    m.fm = s->s_fm + (dest == 2 ? lfo_now * K(0.5) : 0);
+    c.index = m.fm * K(3.2);
     c.fb = s->s_fb * K(1.2);
     c.openv = s->s_openv;
     /* the level: a chord's notes share the headroom (POLY -9 dB, ECO -12 dB a note; MONO as the website), so a full
@@ -1069,9 +1184,34 @@ void splfm_voice_render(splfm_t *s, float *out, uint32_t n)   /* render(): one s
         for (i = 0; i < n; i++)
             side[i] = 0;
 
+    /* the modulation: the routes in use (an amount, a source), the MOD ENV's rates over this span */
+    m.nr = 0;
+    m.lfo = lfo_raw;
+    for (k = 0; k <= SPLFM_MOD_SLOTS; k++) {
+        int32_t src = k == 0 ? 1 : iround(p[SPLFM_MOD_SRC(k - 1u)]);
+        int32_t dst = iround(p[k == 0 ? SPLFM_MENV_DEST : SPLFM_MOD_DEST(k - 1u)]);
+        real amt = p[k == 0 ? SPLFM_MENV_AMT : SPLFM_MOD_AMT(k - 1u)];
+        if (src >= 1 && src <= 2 && dst >= 0 && dst < (int32_t)SPLFM_NMT && amt != 0) {
+            m.src[m.nr] = src;
+            m.dest[m.nr] = dst;
+            m.amt[m.nr] = amt;
+            m.nr++;
+        }
+    }
+    m.att = (real)n / maxr(1, (real)p[SPLFM_MENV_ATTACK] * sr);
+    m.dec = R_EXP(-4 * (real)n / maxr(1, (real)p[SPLFM_MENV_DECAY] * sr));
+    m.rel = R_EXP(-4 * (real)n / maxr(1, (real)p[SPLFM_MENV_RELEASE] * sr));
+    m.sus = p[SPLFM_MENV_SUSTAIN];
+
     for (k = 0; k < SPLFM_MAX_VOICES; k++)
         if (!idle(&s->v[k])) {
-            voice_one(s, &s->v[k], &c, out, side, n, first);
+            splfm_voice_t *v = &s->v[k];
+            real me = menv_step(v, &m);
+            vpart_t sv = {0};          /* (filled before use: the compiler cannot see it) */
+            int moved = m.nr && mod_voice(s, &c, &m, me, &sv);
+            voice_one(s, v, &c, out, side, n, first);
+            if (moved)
+                vp_swap(&sv, &c, 0);
             first = 0;
         }
     {                                    /* a table change: down 5 ms, wait for the host's build, back up 10 ms */

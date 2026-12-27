@@ -23,6 +23,7 @@
 #pragma once
 #include <stdint.h>
 
+#define SPLFM_MOD_SLOTS 8u
 #define SPLFM_BLOCK 128u                 /* the control rate: smoothing and pitch run once per 128 frames, as in the browser */
 
 /* SPLFM_REF: the reference build (tests/core): the browser's 1024-sample float tables, double state and libm, so
@@ -79,8 +80,26 @@ enum {
     SPLFM_FILTER_TYPE,                   /* 0 LP12 (the website's), 1 LP24, 2 BP, 3 HP, 4 NOTCH */
     SPLFM_FILTER_DRIVE,                  /* 0..1: saturation into the filter */
     SPLFM_KEY_TRACK,                     /* 0..1: how far the cutoff follows the note (1: an octave an octave, from C4) */
-    SPLFM_NPARAM
+    /* the MOD ENV: an ADSR of each note's own, with a route of its own (ENV pressed twice) */
+    SPLFM_MENV_ATTACK, SPLFM_MENV_DECAY, SPLFM_MENV_SUSTAIN, SPLFM_MENV_RELEASE,
+    SPLFM_MENV_DEST,                     /* a target (SPLFM_MT_*) */
+    SPLFM_MENV_AMT,                      /* -1..1 (0: off) */
+    /* the mod matrix (LFO pressed twice): SPLFM_MOD_SLOTS slots of source, target, amount from here */
+    SPLFM_MOD_BASE,
+    SPLFM_NPARAM = SPLFM_MOD_BASE + 3 * SPLFM_MOD_SLOTS
 };
+#define SPLFM_MOD_SRC(i) (SPLFM_MOD_BASE + 3u * (uint32_t)(i))       /* 0 off, 1 MOD ENV, 2 LFO */
+#define SPLFM_MOD_DEST(i) (SPLFM_MOD_BASE + 3u * (uint32_t)(i) + 1u) /* a target */
+#define SPLFM_MOD_AMT(i) (SPLFM_MOD_BASE + 3u * (uint32_t)(i) + 2u)  /* -1..1 */
+/* the modulation targets: each note's own, once a 128-frame block (the LFO's control rate). Full amount moves:
+ * PITCH 24 semitones, CUTOFF 7 octaves, LEVEL to silence or double; the others their knob's whole range */
+enum {
+    SPLFM_MT_PITCH, SPLFM_MT_WT_POS, SPLFM_MT_FM_AMT, SPLFM_MT_FM_FB, SPLFM_MT_CUTOFF, SPLFM_MT_RES, SPLFM_MT_LEVEL,
+    SPLFM_MT_WARP, SPLFM_MT_SUB, SPLFM_MT_NOISE, SPLFM_NMT
+};
+#define SPLFM_NMSRC 3u
+extern const char *const SPLFM_MT_NAMES[SPLFM_NMT];       /* "PITCH" .. */
+extern const char *const SPLFM_MSRC_NAMES[SPLFM_NMSRC];   /* "OFF", "MOD ENV", "LFO" */
 
 typedef struct {
     const char *id;                      /* the website's id ("wtPos") */
@@ -118,6 +137,8 @@ typedef struct {
     splfm_real noise_lp;                 /* the noise's low-pass */
     splfm_real f[4], fs[4];              /* its filter's states (two SVF stages), the mid's and the side's */
     uint32_t nrng;                       /* its random numbers */
+    splfm_real menv;                     /* its MOD ENV */
+    int32_t mstage;                      /* 1 attack, 2 decay/sustain (released with the note) */
 } splfm_voice_t;
 
 typedef struct {

@@ -72,3 +72,33 @@ wait 400
 shot screen-sub.png
 midi B0 7B 00
 wait 100
+tap ENV
+wait 30
+tap ENV
+wait 30
+turn ALGO 35
+turn K2 -15
+turn K3 30
+wait 60
+shot screen-menv.png
+turn ALGO -35
+turn K2 15
+turn K3 -30
+tap ENV
+wait 30
+tap LFO
+wait 30
+tap LFO
+wait 30
+turn K1 1
+turn K3 40
+turn SELECT 1
+turn K1 2
+turn K2 -4
+turn K3 -15
+turn SELECT 1
+turn K1 2
+turn K2 3
+turn K3 25
+wait 60
+shot screen-matrix.png
