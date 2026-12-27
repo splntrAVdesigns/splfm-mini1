@@ -47,7 +47,8 @@ CW="-std=c99 -O2 -ffp-contract=off -Wall -Wextra -Werror -Wno-unused-parameter"
 # (the core's own units checked for doubles; the tests print with printf, which takes doubles)
 run core-build sh -c "$CC $CW -Wdouble-promotion -Iapp/core -Ibase/include -c app/core/splfm_core.c -o $C/core.o && \
     $CC $CW -Wdouble-promotion -Iapp/core -c app/core/splfm_presets.c -o $C/presets.o && \
-    $CC $CW -Iapp/core -Ibase/include tests/core/core_test.c $C/core.o $C/presets.o -o $C/core_test && \
+    $CC $CW -Iapp/core -Ibase/include tests/core/core_test.c tests/core/fx_exact.c $C/core.o $C/presets.o -lm \
+        -o $C/core_test && \
     $CC $CW -Iapp/core tests/core/splfm_render.c $C/core.o $C/presets.o -o $C/splfm_render_dev && \
     $CC $CW -DSPLFM_REF -Iapp/core tests/core/splfm_render.c app/core/splfm_core.c app/core/splfm_presets.c -lm \
         -o $C/splfm_render_ref"

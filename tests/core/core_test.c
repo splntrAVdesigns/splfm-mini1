@@ -6,8 +6,10 @@
  * The voice itself is checked against the JS one by golden.mjs. */
 #include <stdio.h>
 #include <string.h>
+#include <math.h>
 #include "splfm_core.h"
 #include "fastmath.h"
+#include "fx_exact.h"
 
 #define SR 44100.0f
 static splfm_wt_t wt[SPLFM_WT_LEN];
@@ -218,10 +220,50 @@ static void test_denormals(void)
             for (k = 0; k < SPLFM_BLOCK; k++)
                 bad += !normal_or_zero(l[k]) || !normal_or_zero(r[k]);
             bad += !normal_or_zero(s.env) + !normal_or_zero(s.mod_env) + !normal_or_zero(s.ic1) + !normal_or_zero(s.ic2);
-            for (k = 0; k < 16u; k++)
-                bad += !normal_or_zero(s.up_z[k]) + !normal_or_zero(s.dn_z[k]) + !normal_or_zero(s.dn_z[k + 16u]);
+            for (k = 0; k < 32u; k++)
+                bad += !normal_or_zero(s.up_z[k]);
+            for (k = 0; k < 48u; k++)
+                bad += !normal_or_zero(s.dn_z[k]);
         }
         CHECK(bad == 0, "preset %s: %u denormals in its tail", SPLFM_PRESETS[p].name, bad);
+    }
+}
+
+/* the fx against the F2a reference model (fx_exact.c): every preset's voice through both, a phrase with a release
+ * tail, the core's faster fx held to 60 dB SNR of the exact ones (both channels) */
+static void test_fx_exact(void)
+{
+    static fxe_t ref;
+    static float mono[SPLFM_BLOCK], l[SPLFM_BLOCK], r[SPLFM_BLOCK], el[SPLFM_BLOCK], er[SPLFM_BLOCK];
+    uint32_t p, b, i;
+    for (p = 0; p < SPLFM_NPRESETS; p++) {
+        const float *v = SPLFM_PRESETS[p].v;
+        double sig = 0, err = 0, db;
+        fresh();
+        fxe_init(&ref, SR, SPLFM_PARAMS[SPLFM_DRIVE].def, SPLFM_PARAMS[SPLFM_MIX].def, SPLFM_PARAMS[SPLFM_DELAY_TIME].def,
+                 SPLFM_PARAMS[SPLFM_FEEDBACK].def);
+        splfm_patch(&s, v);
+        fxe_params(&ref, v[SPLFM_DRIVE], v[SPLFM_MIX], v[SPLFM_DELAY_TIME], v[SPLFM_FEEDBACK]);
+        for (b = 0; b < 44100u * 8u / SPLFM_BLOCK; b++) {
+            if (b == 10u || b == 900u)
+                splfm_note_on(&s, b == 10u ? 48 : 67, 1.0f);
+            if (b == 1500u)
+                splfm_all_off(&s);
+            splfm_voice_begin(&s);
+            splfm_voice_render(&s, mono, SPLFM_BLOCK);
+            splfm_fx(&s, mono, l, r, SPLFM_BLOCK);
+            fxe_process(&ref, mono, el, er, SPLFM_BLOCK);
+            for (i = 0; i < SPLFM_BLOCK; i++) {
+                sig += (double)el[i] * el[i] + (double)er[i] * er[i];
+                err += ((double)l[i] - el[i]) * ((double)l[i] - el[i]) + ((double)r[i] - er[i]) * ((double)r[i] - er[i]);
+            }
+        }
+        db = err == 0 ? 999.0 : 10.0 * log10(sig / err);
+        CHECK(db >= 60.0, "preset %s: fx %.1f dB from the exact fx", SPLFM_PRESETS[p].name, db);
+        if (db >= 999.0)
+            printf("  fx vs exact: %-12s identical\n", SPLFM_PRESETS[p].name);
+        else
+            printf("  fx vs exact: %-12s %.1f dB\n", SPLFM_PRESETS[p].name, db);
     }
 }
 
@@ -236,6 +278,7 @@ int main(void)
     test_fuzz();
     test_determinism();
     test_denormals();
+    test_fx_exact();
     printf("core: %d/%d checks passed\n", checks - fails, checks);
     return fails ? 1 : 0;
 }
