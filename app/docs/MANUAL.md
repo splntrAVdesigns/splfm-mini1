@@ -52,6 +52,7 @@ page's two switches on SELECT and ALGO.
 | LFO | LFO | The LFO's waveform, a dot moving at its rate | Rate, amount | Destination · shape |
 | FX | FX | The X/Y pad (drive across, delay mix up) and the filter's curve | Cutoff, res, drive (X), delay mix (Y) | Delay time · feedback |
 | VOICE | EDIT twice | The voices, lit with their notes while they sound, and the unison copies across the stereo field | Unison, detune, spread | Mode (MONO, POLY 4, ECO 8) · – |
+| SUB | EDIT three times | The sub's wave under the note's, and the noise, brighter or darker with its color | Sub level, noise level, noise color, key tracking | Sub octave (−1, −2) · sub wave (sine, square) |
 
 ![The OSC page: the wavetable display, WT POS 70 % lit on K1, octave and retrigger on the switches](img/screen-osc.png "The OSC page")
 
@@ -69,6 +70,13 @@ Unison, Init Eco) start from the others.
 
 ![The VOICE page: four notes of POLY 4, each lit, and four unison copies spread wide](img/screen-voice.png "The VOICE page")
 
+**Sub and noise.** The SUB page adds weight and air under each note:
+- **SUB** plays a sine or a square one or two octaves down, in the middle of the stereo field.
+- **NOISE** adds noise that follows the note's envelope. **COLOR** takes it from white (bright) to dark, and **KEY TRK** lets that darkness follow the note: higher notes get brighter noise.
+- Both are off in every preset, so the Lab's ten sound as on the website.
+
+![The SUB page: a sine sub an octave down under the note, and dark noise](img/screen-sub.png "The SUB page")
+
 Turning a knob lights it and shows its value top right for a moment. The footer shows the preset, the volume and
 CPU, the share of its time the sound takes.
 
@@ -79,7 +87,7 @@ CPU, the share of its time the sound takes.
 | Control | What it does |
 | --- | --- |
 | Keys | Play SPLFM, louder the harder they land. Each key also sends its note with its velocity over USB and Bluetooth, on channel 1. Press a held key harder to send aftertouch. In MONO one note sounds at a time (the last key pressed); POLY and ECO play chords (see Voices). |
-| EDIT · SEL · ENV · LFO · FX | Open the OSC, FM, ENV, LFO and FX pages. Press the open page's button again for the Play view; EDIT on OSC opens VOICE first. |
+| EDIT · SEL · ENV · LFO · FX | Open the OSC, FM, ENV, LFO and FX pages. Press the open page's button again for the Play view; EDIT goes OSC, VOICE, SUB, then the Play view. |
 | HOME | The Play view, and from it back to the last page. |
 | K1 – K4 | The page's four knobs. On the Play view they're the last page's, and the value shows by the note. |
 | SELECT · ALGO | The page's two switches. On the Play view, SELECT shows the scope and bars, the scope, or the bars, and ALGO picks the displays' colors (below). |

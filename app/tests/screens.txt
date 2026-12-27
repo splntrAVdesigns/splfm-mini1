@@ -44,3 +44,13 @@ wait 700
 shot screen-voice.png
 midi B0 7B 00
 wait 100
+tap EDIT
+wait 30
+turn K1 60
+turn K2 25
+turn K3 40
+midi 90 30 64
+wait 400
+shot screen-sub.png
+midi B0 7B 00
+wait 100

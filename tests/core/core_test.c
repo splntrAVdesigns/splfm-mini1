@@ -368,6 +368,98 @@ static void test_poly(void)
     }
 }
 
+/* the sub (an octave or two under, sine or square) and the noise: there when turned up, nothing when off */
+static double band(const float *x, uint32_t n, double hz)   /* the level at one frequency (a single DFT bin) */
+{
+    double re = 0, im = 0;
+    uint32_t i;
+    for (i = 0; i < n; i++) {
+        re += x[i] * cos(2 * 3.14159265358979 * hz * i / SR);
+        im += x[i] * sin(2 * 3.14159265358979 * hz * i / SR);
+    }
+    return sqrt(re * re + im * im) / n;
+}
+static void render_mono(float *out, uint32_t n)        /* the voice mix (before the fx) */
+{
+    uint32_t k;
+    for (k = 0; k < n; k += SPLFM_BLOCK) {
+        splfm_voice_begin(&s);
+        splfm_voice_render(&s, out + k, SPLFM_BLOCK);
+        s.side_pos = 0, s.side_on = 0;
+    }
+}
+
+static void test_sub_noise(void)
+{
+    static float x[8192], y[8192];
+    const double f0 = 440.0 * pow(2.0, (57 - 69 - 12) / 12.0);   /* A3 at the Init's octave -1: 110 Hz */
+    double off, on, off2, on2;
+    uint32_t i;
+    float pk = 0;
+    fresh();
+    splfm_set(&s, SPLFM_WT_POS, 0.0f);   /* a sine carrier: nothing of its own an octave down */
+    splfm_set(&s, SPLFM_FM_AMOUNT, 0.0f);
+    splfm_set(&s, SPLFM_SUSTAIN, 1.0f);
+    splfm_set(&s, SPLFM_CUTOFF, 18000.0f);
+    splfm_note_on(&s, 57, 1.0f);
+    render_mono(x, 4096);
+    render_mono(x, 8192);
+    off = band(x, 8192, f0 / 2);
+    splfm_set(&s, SPLFM_SUB_LEVEL, 1.0f);
+    render_mono(x, 4096);
+    render_mono(x, 8192);
+    on = band(x, 8192, f0 / 2);
+    CHECK(on > 20 * off && on > 0.02, "sub -1 oct: %g at %g Hz (off %g)", on, f0 / 2, off);
+    splfm_set(&s, SPLFM_SUB_OCT, -2.0f);
+    render_mono(x, 4096);
+    render_mono(x, 8192);
+    CHECK(band(x, 8192, f0 / 4) > 0.02 && band(x, 8192, f0 / 2) < 0.2 * band(x, 8192, f0 / 4), "sub -2 oct");
+    splfm_set(&s, SPLFM_SUB_SHAPE, 1.0f);   /* square: odd harmonics (3rd at 1/3) */
+    render_mono(x, 4096);
+    render_mono(x, 8192);
+    on2 = band(x, 8192, f0 / 4 * 3) / band(x, 8192, f0 / 4);
+    CHECK(on2 > 0.25 && on2 < 0.4, "sub square: its 3rd harmonic at %.2f of the first", on2);
+    for (i = 0; i < 8192u; i++)
+        pk = fabsf(x[i]) > pk ? fabsf(x[i]) : pk;
+    CHECK(pk < 1.0f, "sub square peak %g", pk);
+
+    /* noise: broadband when white, the highs gone when dark */
+    fresh();
+    splfm_set(&s, SPLFM_LEVEL, 0.0f);    /* the carrier silent: the noise alone */
+    splfm_set(&s, SPLFM_SUSTAIN, 1.0f);
+    splfm_set(&s, SPLFM_CUTOFF, 18000.0f);
+    splfm_set(&s, SPLFM_NOISE_LEVEL, 1.0f);
+    splfm_set(&s, SPLFM_NOISE_COLOR, 0.0f);
+    splfm_note_on(&s, 57, 1.0f);
+    render_mono(y, 8192);
+    render_mono(y, 8192);
+    off2 = 0, on2 = 0;
+    for (i = 0; i < 16u; i++) {
+        on2 += band(y, 8192, 8000.0 + i * 37.0);   /* the highs */
+        off2 += band(y, 8192, 300.0 + i * 37.0);   /* the lows */
+    }
+    CHECK(on2 > 0.4 * off2, "white noise: highs %g, lows %g", on2, off2);
+    splfm_set(&s, SPLFM_NOISE_COLOR, 1.0f);
+    render_mono(y, 8192);
+    render_mono(y, 8192);
+    on = 0, off = 0;
+    for (i = 0; i < 16u; i++) {
+        on += band(y, 8192, 8000.0 + i * 37.0);
+        off += band(y, 8192, 150.0 + i * 3.0);
+    }
+    CHECK(on < 0.1 * off, "dark noise: highs %g, lows %g", on, off);
+    for (i = 0; i < 8192u; i++)
+        CHECK(is_finite(y[i]) && fabsf(y[i]) < 1.5f, "noise sample %u: %g", i, y[i]);
+    splfm_note_off(&s, 57);
+    for (i = 0; i < 4u; i++)             /* 0.74 s: the release (0.22 s) down to its end, 1e-5 */
+        render_mono(y, 8192);
+    render_mono(y, 8192);
+    pk = 0;
+    for (i = 4096; i < 8192u; i++)
+        pk = fabsf(y[i]) > pk ? fabsf(y[i]) : pk;
+    CHECK(pk == 0.0f, "the noise outlasts its note's release (%g)", pk);
+}
+
 int main(void)
 {
     splfm_tables(wt, pool.scratch);
@@ -381,6 +473,7 @@ int main(void)
     test_denormals();
     test_fx_exact();
     test_poly();
+    test_sub_noise();
     printf("core: %d/%d checks passed\n", checks - fails, checks);
     return fails ? 1 : 0;
 }
