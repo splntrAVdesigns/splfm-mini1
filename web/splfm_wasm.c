@@ -62,7 +62,7 @@ EXPORT("out") float *w_out(void) { return buf; }
 EXPORT("state_ok") int w_state_ok(void)   /* the recursive state is finite (the tests' latch check) */
 {
     union { float f; uint32_t u; } a, b;
-    a.f = (float)syn.ic1;
-    b.f = (float)syn.ic2;
+    a.f = (float)syn.v[0].f[0];
+    b.f = (float)syn.v[0].f[1];
     return (a.u & 0x7F800000u) != 0x7F800000u && (b.u & 0x7F800000u) != 0x7F800000u;
 }

@@ -33,6 +33,16 @@ wait 60
 shot screen-fx.png
 tap FX
 wait 30
+turn SELECT 1
+turn K2 30
+turn K4 60
+wait 60
+shot screen-filter.png
+turn SELECT -1
+turn K2 -30
+turn K4 -60
+tap FX
+wait 30
 turn ALGO 2
 wait 1400
 shot screen-play-sunset.png

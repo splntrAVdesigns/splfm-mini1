@@ -23,11 +23,11 @@ export const DEFAULT_PATCH = {
 
 // Phase F2b's parameters, after the website's 24 (the device's own until /lab has them): a website preset leaves
 // them at their defaults, the website's mono voice
-export const DEVICE_ORDER = ["voices", "unison", "detune", "spread", "subLevel", "subOct", "subShape", "noiseLevel", "noiseColor", "noiseTrack", "table", "warp", "warpAmt"];
+export const DEVICE_ORDER = ["voices", "unison", "detune", "spread", "subLevel", "subOct", "subShape", "noiseLevel", "noiseColor", "noiseTrack", "table", "warp", "warpAmt", "filterType", "filterDrive", "keyTrack"];
 export const DEVICE_DEFAULTS = {
   voices: 0, unison: 1, detune: 0.3, spread: 0.6,
   subLevel: 0, subOct: -1, subShape: 0, noiseLevel: 0, noiseColor: 0.3, noiseTrack: 0,
-  table: 0, warp: 0, warpAmt: 0,
+  table: 0, warp: 0, warpAmt: 0, filterType: 0, filterDrive: 0, keyTrack: 0,
 };
 // the device's starting points (the 128-preset library's INIT bank begins here): the Init patch, with voices
 export const TEMPLATES = [

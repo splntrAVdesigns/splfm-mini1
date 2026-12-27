@@ -68,13 +68,28 @@ turn K4 30
 wait 30
 expect param21 350
 shot ui-fx.png
+# FX again: its second page, FILTER (type on SELECT; cutoff, res, drive, key tracking on K1-K4)
+tap FX
+wait 30
+expect page 8
+turn SELECT 1
+wait 30
+expect param37 1000
+expect engine37 1000
+turn K4 50
+wait 30
+expect param39 500
+midi 90 30 64
+wait 200
+shot ui-filter.png
+midi 80 30 00
 tap FX
 wait 30
 expect page 0
-# on the Play view the knobs are the last page's: K3 is still DRIVE
+# on the Play view the knobs are the last page's: K3 is FILTER's DRIVE
 turn K3 10
 wait 30
-expect param20 600
+expect param38 100
 # SELECT: scope and bars, scope, bars
 turn SELECT 1
 wait 300

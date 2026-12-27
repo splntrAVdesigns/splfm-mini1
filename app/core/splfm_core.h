@@ -76,6 +76,9 @@ enum {
     SPLFM_TABLE,                         /* 0..SPLFM_NTABLES-1: the wavetable (0 the website's, sine > tri > saw) */
     SPLFM_WARP,                          /* 0 off, 1 sync, 2 bend+, 3 bend-: the carrier's phase warped */
     SPLFM_WARP_AMT,                      /* 0..1 */
+    SPLFM_FILTER_TYPE,                   /* 0 LP12 (the website's), 1 LP24, 2 BP, 3 HP, 4 NOTCH */
+    SPLFM_FILTER_DRIVE,                  /* 0..1: saturation into the filter */
+    SPLFM_KEY_TRACK,                     /* 0..1: how far the cutoff follows the note (1: an octave an octave, from C4) */
     SPLFM_NPARAM
 };
 
@@ -102,8 +105,8 @@ extern const splfm_patch_t SPLFM_TEMPLATES[SPLFM_NTEMPLATES];   /* the device's 
 #define SPLFM_MAX_VOICES 8u              /* ECO's 8 */
 #define SPLFM_MAX_UNISON 7u
 
-/* a note's voice: its envelopes, its modulator, and its carrier's unison copies (the filter is after the mix: it is
- * linear and its settings are the patch's, so one filter on the sum is the same as one a voice) */
+/* a note's voice: its envelopes, its modulator, its carrier's unison copies, its sub and noise, and its own filter
+ * (its cutoff can follow its note) */
 typedef struct {
     int32_t note;
     float vel;
@@ -113,6 +116,7 @@ typedef struct {
     splfm_real freq, mod_prev, env, mod_env;
     splfm_phase_t phase[SPLFM_MAX_UNISON], mod_phase, sub_phase;
     splfm_real noise_lp;                 /* the noise's low-pass */
+    splfm_real f[4], fs[4];              /* its filter's states (two SVF stages), the mid's and the side's */
     uint32_t nrng;                       /* its random numbers */
 } splfm_voice_t;
 
@@ -131,7 +135,7 @@ typedef struct {
     uint32_t clock;                      /* counts note starts: the voices' ages */
     float bend;
     splfm_phase_t lfo_phase;             /* in cycles */
-    splfm_real sh, ic1, ic2, is1, is2;   /* the S&H value; the filter's states, mid and side */
+    splfm_real sh;                       /* the S&H value */
     uint32_t rng, urng;                  /* the S&H's random numbers; the unison copies' start phases' */
     uint32_t uni_cap;                    /* the most unison copies a note in POLY (the CPU's budget: 4 notes x this) */
     volatile int32_t table_built, table_need;   /* the table in the memory; the one to build (-1 none) */
