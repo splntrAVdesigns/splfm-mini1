@@ -18,7 +18,7 @@ typedef struct {
 static const page_t PAGES[PG_N] = {
     {"PLAY", "", {-1, -1, -1, -1}, {-1, -1}},
     {"OSC", "WAVETABLE", {SPLFM_WT_POS, SPLFM_SEMI, SPLFM_FINE, SPLFM_LEVEL}, {SPLFM_TABLE, SPLFM_WARP}},
-    {"FM", "FM OPERATOR  B > A", {SPLFM_RATIO, SPLFM_FM_AMOUNT, SPLFM_FM_FEEDBACK, SPLFM_OP_ENV}, {-1, -1}},
+    {"FM", "FM OPERATOR  B > A", {SPLFM_RATIO, SPLFM_FM_AMOUNT, SPLFM_FM_FEEDBACK, SPLFM_OP_ENV}, {SPLFM_GLIDE_MODE, SPLFM_GLIDE_TIME}},
     {"ENV", "AMP ENVELOPE  ADSR", {SPLFM_ATTACK, SPLFM_DECAY, SPLFM_SUSTAIN, SPLFM_RELEASE}, {SPLFM_RETRIG, -1}},
     {"LFO", "LFO 1", {SPLFM_LFO_RATE, SPLFM_LFO_AMOUNT, SPLFM_LFO_SYNC, SPLFM_BPM}, {SPLFM_LFO_DEST, SPLFM_LFO_SHAPE}},
     {"FX", "FILTER  DRIVE  DELAY", {SPLFM_CUTOFF, SPLFM_RES, SPLFM_DRIVE, SPLFM_MIX}, {SPLFM_DELAY_TIME, SPLFM_FEEDBACK}},
@@ -61,11 +61,12 @@ static const char *const P_LABEL[SPLFM_NPARAM] = {
     "SOURCE", "TARGET", "AMOUNT",
     "SOURCE", "TARGET", "AMOUNT",
     "SOURCE", "TARGET", "AMOUNT",
-    "SYNC", "RATE", "SHAPE", "SYNC", "MODE", "TO", "AMT", "BPM"};
+    "SYNC", "RATE", "SHAPE", "SYNC", "MODE", "TO", "AMT", "BPM", "GLIDE", "TIME"};
 static uint32_t p_exp(uint32_t id)       /* knob travel is logarithmic (times, frequencies) */
 {
     return id == SPLFM_ATTACK || id == SPLFM_DECAY || id == SPLFM_RELEASE || id == SPLFM_LFO_RATE || id == SPLFM_CUTOFF ||
-           id == SPLFM_MENV_ATTACK || id == SPLFM_MENV_DECAY || id == SPLFM_MENV_RELEASE || id == SPLFM_LFO2_RATE;
+           id == SPLFM_MENV_ATTACK || id == SPLFM_MENV_DECAY || id == SPLFM_MENV_RELEASE || id == SPLFM_LFO2_RATE ||
+           id == SPLFM_GLIDE_TIME;
 }
 
 /* ---------------------------------------------------------------- palettes --- */
@@ -213,6 +214,7 @@ static void p_text(uint32_t id, float v, char *b)   /* params.ts fmt(), in the F
     case SPLFM_LFO_SHAPE: case SPLFM_LFO2_SHAPE: text_cat(b, SHAPE[clamp(r, 0, 3)]); return;
     case SPLFM_LFO_SYNC: case SPLFM_LFO2_SYNC: text_cat(b, SPLFM_SYNC_NAMES[clamp(r, 0, (int32_t)SPLFM_NSYNC - 1)]); return;
     case SPLFM_LFO2_MODE: text_cat(b, r ? "FREE" : "RETRIG"); return;
+    case SPLFM_GLIDE_MODE: text_cat(b, r == 2 ? "LEGATO" : r == 1 ? "ALWAYS" : "OFF"); return;
     case SPLFM_BPM:
         int_text(r, t);
         text_cat(b, t);
@@ -261,7 +263,7 @@ static void p_text(uint32_t id, float v, char *b)   /* params.ts fmt(), in the F
         text_cat(b, " CT");
         return;
     case SPLFM_ATTACK: case SPLFM_DECAY: case SPLFM_RELEASE:
-    case SPLFM_MENV_ATTACK: case SPLFM_MENV_DECAY: case SPLFM_MENV_RELEASE:
+    case SPLFM_MENV_ATTACK: case SPLFM_MENV_DECAY: case SPLFM_MENV_RELEASE: case SPLFM_GLIDE_TIME:
         if (v < 1.0f) {
             int_text((int32_t)(v * 1000.0f + 0.5f), t);
             text_cat(b, t);
@@ -1032,9 +1034,12 @@ static void draw_chips(void)
         if (id < 0)
             continue;
         frame_rect(x, 2, 110, 20, C_CHIP, C_CHIPBD);
-        x = cv_text(x + 5, 4, &FONT_XS, j ? "ALGO" : "SEL", C_LBL2);
-        cv_text(x + 5, 4, &FONT_XS, P_LABEL[id], C_LBL);
         p_text((uint32_t)id, pg.p[id], t);
+        /* the encoder's name, then the label; the name left out when the value would meet them ("GLIDE ALWAYS") */
+        if (x + 5 + text_w(&FONT_XS, j ? "ALGO" : "SEL") + 5 + text_w(&FONT_XS, P_LABEL[id]) + 2 <=
+            x + 105 - text_w(&FONT_B, t))
+            x = cv_text(x + 5, 4, &FONT_XS, j ? "ALGO" : "SEL", C_LBL2);
+        cv_text(x + 5, 4, &FONT_XS, P_LABEL[id], C_LBL);
         cv_text(8 + (int32_t)j * 114 + 105 - text_w(&FONT_B, t), 3, &FONT_B, t, C_TXT);
     }
     cv_rect(8, 30, 224, 1, C_BORDER);

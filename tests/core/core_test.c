@@ -822,6 +822,52 @@ static void test_lfo2(void)
     }
 }
 
+/* glide: a note an octave up starts at the last note's pitch and rises to its own */
+static void glide_run(int32_t mode, int32_t voices, int hold, uint32_t *early, uint32_t *late)
+{
+    static float x[44100];
+    saw_patch(12000);
+    splfm_set(&s, SPLFM_VOICES, (float)voices);
+    splfm_set(&s, SPLFM_RELEASE, 0.01f);
+    splfm_set(&s, SPLFM_GLIDE_MODE, (float)mode);
+    splfm_set(&s, SPLFM_GLIDE_TIME, 0.3f);
+    splfm_note_on(&s, 48, 1);
+    render_mono(x, 8192);
+    if (!hold) {                         /* (let go first: no key held when the next note comes) */
+        splfm_note_off(&s, 48);
+        render_mono(x, 4096);
+    }
+    splfm_note_on(&s, 60, 1);
+    if (hold && voices)                  /* (POLY: the first note quiet, so only the gliding one is measured) */
+        splfm_note_off(&s, 48);
+    render_mono(x, 30720);               /* 0.7 s */
+    *early = crossings(x + 256, 2048);
+    *late = crossings(x + 26000, 2048);
+}
+static void test_glide(void)
+{
+    uint32_t e, l;
+    glide_run(0, 0, 1, &e, &l);
+    CHECK(e * 10 > l * 9, "glide OFF glides (%u crossings early, %u late)", e, l);
+    glide_run(1, 0, 0, &e, &l);
+    CHECK(e * 10 < l * 7, "glide ALWAYS, MONO: no glide (%u crossings early, %u late)", e, l);
+    glide_run(2, 0, 0, &e, &l);
+    CHECK(e * 10 > l * 9, "glide LEGATO glides with no key held (%u early, %u late)", e, l);
+    glide_run(2, 0, 1, &e, &l);
+    CHECK(e * 10 < l * 7, "glide LEGATO, a key held: no glide (%u early, %u late)", e, l);
+    glide_run(1, 1, 1, &e, &l);
+    CHECK(e * 10 < l * 7, "glide ALWAYS, POLY: no glide (%u early, %u late)", e, l);
+    glide_run(1, 2, 0, &e, &l);
+    CHECK(e * 10 < l * 7, "glide ALWAYS, ECO: no glide (%u early, %u late)", e, l);
+    /* it arrives: 0.7 s into a 0.3 s glide, the note is on its pitch (an octave up: twice the crossings of 48) */
+    glide_run(0, 0, 0, &e, &l);
+    {
+        uint32_t l0 = l;
+        glide_run(1, 0, 0, &e, &l);
+        CHECK(l + 2 >= l0 && l <= l0 + 2, "glide does not arrive (%u crossings, %u without glide)", l, l0);
+    }
+}
+
 int main(void)
 {
     splfm_tables(wt, pool.scratch);
@@ -840,6 +886,7 @@ int main(void)
     test_filter();
     test_mod();
     test_lfo2();
+    test_glide();
     printf("core: %d/%d checks passed\n", checks - fails, checks);
     return fails ? 1 : 0;
 }

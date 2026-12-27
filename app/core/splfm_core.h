@@ -92,6 +92,8 @@ enum {
     SPLFM_LFO2_MODE,                     /* 0 RETRIG (each note's own, from its note-on), 1 FREE (one for all) */
     SPLFM_LFO2_DEST, SPLFM_LFO2_AMT,     /* its own route, as the MOD ENV's */
     SPLFM_BPM,                           /* 40..240: the synced LFOs' tempo (MIDI clock's in F4) */
+    SPLFM_GLIDE_MODE,                    /* 0 OFF, 1 ALWAYS, 2 LEGATO (only while another key is held); every mode */
+    SPLFM_GLIDE_TIME,                    /* 0.005..2 s: from the last note's pitch (98 % of the way in this time) */
     SPLFM_NPARAM
 };
 #define SPLFM_NSYNC 17u
@@ -149,6 +151,7 @@ typedef struct {
     int32_t mstage;                      /* 1 attack, 2 decay/sustain (released with the note) */
     splfm_phase_t l2_phase;              /* its LFO 2 (RETRIG: from its note-on) */
     splfm_real l2_sh;                    /* (its S&H value) */
+    splfm_real gsemi;                    /* its glide: semitones still to go (0: on its note) */
 } splfm_voice_t;
 
 typedef struct {
@@ -170,6 +173,7 @@ typedef struct {
     splfm_phase_t l2_phase;              /* LFO 2 when FREE (one for all), and its S&H value and random numbers */
     splfm_real l2_sh;
     uint32_t l2rng;
+    int32_t gl_have;                     /* a note has played (glide has a pitch to start from) */
     uint32_t rng, urng;                  /* the S&H's random numbers; the unison copies' start phases' */
     uint32_t uni_cap;                    /* the most unison copies a note in POLY (the CPU's budget: 4 notes x this) */
     volatile int32_t table_built, table_need;   /* the table in the memory; the one to build (-1 none) */
