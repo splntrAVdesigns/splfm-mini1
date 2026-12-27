@@ -47,12 +47,12 @@ page's two switches on SELECT and ALGO.
 
 | Page | Button | Display | K1 – K4 | SELECT · ALGO |
 | --- | --- | --- | --- | --- |
-| OSC | EDIT | The wavetable bank, the frame WT POS picks lit in front | WT pos, semi, fine, level | Octave · retrigger |
+| OSC | EDIT | The table's frames, the frame WT POS picks lit in front (warped as it sounds) | WT pos, semi, fine, level | Table · warp |
 | FM | SEL | The modulator (dotted) bending the carrier | Ratio, amount, feedback, op env | – |
-| ENV | ENV | The amp envelope's curve | Attack, decay, sustain, release | – |
+| ENV | ENV | The amp envelope's curve | Attack, decay, sustain, release | Retrigger · – |
 | LFO | LFO | The LFO's waveform, a dot moving at its rate | Rate, amount | Destination · shape |
 | FX | FX | The X/Y pad (drive across, delay mix up) and the filter's curve | Cutoff, res, drive (X), delay mix (Y) | Delay time · feedback |
-| VOICE | EDIT twice | The voices, lit with their notes while they sound, and the unison copies across the stereo field | Unison, detune, spread | Mode (MONO, POLY 4, ECO 8) · – |
+| VOICE | EDIT twice | The voices, lit with their notes while they sound, and the unison copies across the stereo field | Unison, detune, spread, warp amount | Mode (MONO, POLY 4, ECO 8) · octave |
 | SUB | EDIT three times | The sub's wave under the note's, and the noise, brighter or darker with its color | Sub level, noise level, noise color, key tracking | Sub octave (−1, −2) · sub wave (sine, square) |
 
 ![The OSC page: the wavetable display, WT POS 70 % lit on K1, octave and retrigger on the switches](img/screen-osc.png "The OSC page")
@@ -70,6 +70,20 @@ past that. The website's presets are MONO with one copy, as on the Lab page; pre
 Unison, Init Eco) start from the others.
 
 ![The VOICE page: four notes of POLY 4, each lit, and four unison copies spread wide](img/screen-voice.png "The VOICE page")
+
+**Wavetables and warp.** TABLE (SELECT on the OSC page) picks one of 16 wavetables; WT POS moves through its 32
+frames:
+- **Classic:** BASIC (sine to triangle to saw, the Lab's), PWM, ORGAN, HOLLOW;
+- **Vocal:** VOWEL (A E I O U), CHOIR;
+- **Modern:** HARMONIC, GROWL, METAL, DIGITAL, COMB, FM SWEEP;
+- **Textural:** NOISE BAND, GLASS, SUB, CLANG.
+
+A new table takes a moment to make, so the sound dips briefly (a few hundredths of a second) when you change it.
+**WARP** (ALGO on OSC) bends how the oscillator reads its table:
+- **SYNC** restarts it up to 8 times a cycle, for hard-sync sweeps.
+- **BEND+** and **BEND−** stretch the start or the end of the cycle.
+
+The warp's amount is K4 on the VOICE page.
 
 **Sub and noise.** The SUB page adds weight and air under each note:
 - **SUB** plays a sine or a square one or two octaves down, in the middle of the stereo field.

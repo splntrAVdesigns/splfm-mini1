@@ -41,6 +41,7 @@ static const char *const ENC_NAME[NE] = {"SELECT", "ALGO", "PRESET", "K1", "K2",
  * in the delay lines' room before they are cleared (splfm_tables' scratch) */
 #define SR 44100u
 static splfm_wt_t wt[SPLFM_WT_LEN] PLAT_POOL;
+static float tscratch[SPLFM_TABLES_SCRATCH] PLAT_POOL;   /* a table's build after boot (the delay lines are in use) */
 static union {
     float scratch[SPLFM_TABLES_SCRATCH];
     int16_t d[2][SPLFM_DELAY_LEN(SR)];
@@ -503,6 +504,14 @@ void app_frame(void)
     static uint32_t last_pct, lit_until, last_ble, last_midi, last_cpu, cpu_at;
     static int32_t last_note = -2;
     uint32_t i, now = plat_ms(), pct = plat_master() * 100u / 4096u;
+    {                                        /* a table to build: the engine has faded its voices out for it */
+        int32_t t = splfm_table_wanted(&syn);
+        if (t >= 0) {
+            splfm_table_build(wt, tscratch, (uint32_t)t);
+            splfm_table_done(&syn, (uint32_t)t);
+            ui.redraw = 1;
+        }
+    }
     input();
     speak();
     for (i = 0; i < NE; i++)                 /* an encoder's light goes out */
@@ -617,7 +626,9 @@ int app_expect(const char *what, int *got)
     else if (!strncmp(what, "param", 5)) {   /* paramN: parameter N (SPLFM_*) x 1000, the screen's copy */
         float v = pg.p[atoi(what + 5) % SPLFM_NPARAM];
         *got = (int)(v * 1000.0f + (v < 0 ? -0.5f : 0.5f));
-    } else if (!strcmp(what, "voices"))   /* the engine's voices sounding (MONO 1, POLY up to 4, ECO 8) */
+    } else if (!strcmp(what, "table"))   /* the table the engine has built */
+        *got = (int)syn.table_built;
+    else if (!strcmp(what, "voices"))   /* the engine's voices sounding (MONO 1, POLY up to 4, ECO 8) */
         *got = (int)splfm_active(&syn);
     else if (!strncmp(what, "engine", 6) && what[6] >= '0' && what[6] <= '9') {   /* engineN: the engine's parameter N x 1000 */
         float v = syn.p[atoi(what + 6) % SPLFM_NPARAM];

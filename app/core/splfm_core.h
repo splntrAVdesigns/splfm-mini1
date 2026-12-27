@@ -73,6 +73,9 @@ enum {
     SPLFM_NOISE_LEVEL,                   /* 0..1: noise, through the note's envelope */
     SPLFM_NOISE_COLOR,                   /* 0..1: white to dark (a low-pass on it, 18 kHz down to 200 Hz) */
     SPLFM_NOISE_TRACK,                   /* 0..1: how far that low-pass follows the note's pitch */
+    SPLFM_TABLE,                         /* 0..SPLFM_NTABLES-1: the wavetable (0 the website's, sine > tri > saw) */
+    SPLFM_WARP,                          /* 0 off, 1 sync, 2 bend+, 3 bend-: the carrier's phase warped */
+    SPLFM_WARP_AMT,                      /* 0..1 */
     SPLFM_NPARAM
 };
 
@@ -131,6 +134,9 @@ typedef struct {
     splfm_real sh, ic1, ic2, is1, is2;   /* the S&H value; the filter's states, mid and side */
     uint32_t rng, urng;                  /* the S&H's random numbers; the unison copies' start phases' */
     uint32_t uni_cap;                    /* the most unison copies a note in POLY (the CPU's budget: 4 notes x this) */
+    volatile int32_t table_built, table_need;   /* the table in the memory; the one to build (-1 none) */
+    float tfade;                         /* the voices' level through a table change (1 = up) */
+    splfm_wt_t sine[SPLFM_WT_SIZE + 1u]; /* a sine of its own (the sub's: the bank's tables do not start on one) */
     float side[SPLFM_BLOCK];             /* this block's side signal (the unison's stereo spread), for splfm_fx */
     uint32_t side_pos, side_on;
     /* the fx: drive, ping-pong delay, output */
@@ -152,7 +158,17 @@ typedef struct {
 /* fill the wavetables (once, at boot: about 1 M multiply-adds). scratch: SPLFM_TABLES_SCRATCH floats of working
  * room, for the call only (the FM-1 lends it the delay lines, before splfm_init) */
 #define SPLFM_TABLES_SCRATCH (2u * SPLFM_WT_SIZE)
-void splfm_tables(splfm_wt_t *wt, float *scratch);
+void splfm_tables(splfm_wt_t *wt, float *scratch);     /* table 0 */
+
+/* the bank: SPLFM_NTABLES tables, one built at a time (the memory holds one). Changing SPLFM_TABLE fades the voices
+ * out (5 ms); then splfm_table_wanted says which table to build, the host builds it with splfm_table_build (outside
+ * the audio interrupt on the FM-1: ~1 M multiply-adds, while the voices are silent) and says so with
+ * splfm_table_done, and the voices fade back in (10 ms) */
+#define SPLFM_NTABLES 16u
+extern const char *const SPLFM_TABLE_NAMES[SPLFM_NTABLES];
+void splfm_table_build(splfm_wt_t *wt, float *scratch, uint32_t id);
+int32_t splfm_table_wanted(const splfm_t *s);          /* the table to build, or -1 */
+void splfm_table_done(splfm_t *s, uint32_t id);
 
 /* reset to the Init patch. wt: the filled tables; dl, dr: SPLFM_DELAY_LEN(sr) int16 each (zeroed here) */
 void splfm_init(splfm_t *s, float sr, const splfm_wt_t *wt, int16_t *dl, int16_t *dr);

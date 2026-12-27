@@ -48,7 +48,7 @@ expect peak_db_min -30
 midi 80 3C 00
 listen
 wait 100
-said SPLFM. OCTAVE +1. PRESET SUB BASS
+said SPLFM-MINI1. OCTAVE +1. PRESET SUB BASS
 tap ARP
 wait 30
 said BUTTON ARP

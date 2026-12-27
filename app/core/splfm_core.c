@@ -134,6 +134,176 @@ void splfm_tables(splfm_wt_t *wt, float *scratch)
     }
 }
 
+/* the bank (Phase F2b): 15 more tables, each 32 frames of additive recipes (a harmonic's amplitude, sine or cosine,
+ * as the frame moves 0..1), in the same band-limited levels and peak-normalised as table 0 */
+const char *const SPLFM_TABLE_NAMES[SPLFM_NTABLES] = {
+    "BASIC", "PWM", "ORGAN", "HOLLOW", "VOWEL", "CHOIR", "HARMONIC", "GROWL",
+    "METAL", "DIGITAL", "COMB", "FM SWEEP", "NOISE BAND", "GLASS", "SUB", "CLANG"};
+
+static real gauss(real x, real w) { return R_EXP(-(x * x) / (2 * w * w)); }
+static uint32_t hash32(uint32_t x) { x ^= x >> 16; x *= 0x7FEB352Du; x ^= x >> 15; x *= 0x846CA68Bu; x ^= x >> 16; return x; }
+static real bessel_j(uint32_t n, real x)    /* J_n(x), by its series (x <= 4 here) */
+{
+    real term = 1, sum, half = x / 2;
+    uint32_t k;
+    for (k = 1; k <= n; k++)
+        term *= half / (real)k;
+    sum = term;
+    for (k = 1; k < 40u; k++) {
+        term *= -(half * half) / ((real)k * (real)(n + k));
+        sum += term;
+        if (term < K(1e-9) && term > -K(1e-9))
+            break;
+    }
+    return sum;
+}
+
+/* harmonic h's amplitude in table id at frame f (t = its place, 0..1); *cosine: a cosine term */
+static real recipe(uint32_t id, real t, uint32_t h, uint32_t f, int *cosine)
+{
+    static const float VOW[5][2] = {{800, 1150}, {400, 1600}, {300, 2300}, {500, 900}, {330, 700}};   /* A E I O U, Hz */
+    real hr = (real)h;
+    *cosine = 0;
+    switch (id) {
+    case 1: {                            /* PWM: a pulse narrowing from square to 5 % */
+        real w = K(0.5) - K(0.45) * t;
+        *cosine = 1;
+        return 2 / (R_PI * hr) * R_SIN(R_PI * hr * w);
+    }
+    case 2: {                            /* ORGAN: drawbars pulled out one by one */
+        static const uint8_t BAR[9] = {1, 2, 3, 4, 5, 6, 8, 10, 12};
+        uint32_t i;
+        for (i = 0; i < 9u; i++)
+            if (BAR[i] == h) {
+                real on = t * 9 - (real)i + 1;
+                on = on < 0 ? 0 : on > 1 ? 1 : on;
+                return on * (i == 0 ? 1 : K(0.75) - K(0.04) * (real)i);
+            }
+        return 0;
+    }
+    case 3: {                            /* HOLLOW: odd harmonics, soft (triangle-ish) to bright */
+        real pw = 2 - K(1.3) * t;
+        if (!(h & 1u))
+            return 0;
+        return R_EXP2(-pw * R_LOG2F(hr)) * ((((h - 1u) / 2u) & 1u) ? -1 : 1);
+    }
+    case 4: case 5: {                    /* VOWEL A E I O U; CHOIR: AH to OO, wider and darker */
+        real pos = t * 4, fr, f1, f2, w = id == 4 ? K(1.3) : K(2.2), a;
+        uint32_t v, v2;
+        if (id == 5) {
+            v = 0, v2 = 4, fr = t;       /* A to U, directly */
+        } else {
+            v = (uint32_t)pos;
+            if (v > 3u)
+                v = 3u;
+            fr = pos - (real)v;
+            v2 = v + 1u;
+        }
+        f1 = ((real)VOW[v][0] + ((real)VOW[v2][0] - (real)VOW[v][0]) * fr) / 130;   /* in harmonics of a 130 Hz note */
+        f2 = ((real)VOW[v][1] + ((real)VOW[v2][1] - (real)VOW[v][1]) * fr) / 130;
+        a = gauss(hr - f1, w) + K(0.6) * gauss(hr - f2, w * K(1.4)) + K(0.08) / hr;
+        return id == 5 ? a / R_SQRT(hr) : a;
+    }
+    case 6:                              /* HARMONIC: one harmonic sweeping up over the fundamental */
+        return (h == 1u ? K(0.6) : 0) + gauss(hr - (2 + t * 30), K(0.6));
+    case 7: {                            /* GROWL: a saw, a resonance moving through it, its upper part flipping */
+        real a = (1 / hr) * (1 + 4 * gauss(hr - (2 + t * 18), K(1.8)));
+        return (h > 2u + (uint32_t)(t * 10) && (h & 1u)) ? -a : a;
+    }
+    case 8: {                            /* METAL: sparse bell partials, the high ones rising */
+        static const uint8_t P[10] = {1, 3, 7, 11, 17, 23, 29, 37, 41, 47};
+        uint32_t i;
+        for (i = 0; i < 10u; i++)
+            if (P[i] == h)
+                return i == 0 ? 1 : (K(0.15) + K(0.85) * t) * R_EXP(-(real)i * (K(0.5) - K(0.35) * t));
+        return 0;
+    }
+    case 9: {                            /* DIGITAL: signs from bit patterns of the frame: it changes in steps */
+        uint32_t bits = (h * (2u * f + 3u)) ^ (f << 1);
+        bits ^= bits >> 4;
+        bits ^= bits >> 2;
+        bits ^= bits >> 1;
+        return ((bits & 1u) ? -1 : 1) * R_EXP2(-(K(1.3) - K(0.7) * t) * R_LOG2F(hr));   /* (brighter as it goes) */
+    }
+    case 10: {                           /* COMB: a saw through a comb whose delay sweeps (a phaser in a frame) */
+        real c = R_SIN(R_PI * hr * (K(0.02) + t * K(0.48)) + R_PI / 2);
+        return (c < 0 ? -c : c) / hr;
+    }
+    case 11: {                           /* FM SWEEP: sin(x + b sin x), b 0 .. 4, by its Bessel coefficients */
+        real b = t * 4;
+        return bessel_j(h - 1u, b) + ((h & 1u) ? -1 : 1) * bessel_j(h + 1u, b);
+    }
+    case 12: {                           /* NOISE BAND: a band of random-signed partials, moving up */
+        uint32_t r = hash32(h * 0x9E3779B9u + 17u);
+        real a = K(0.3) + K(0.7) * (real)(r & 255u) / 255;
+        return ((r >> 8) & 1u ? -a : a) * gauss(hr - (3 + t * 28), 4) + (h == 1u ? K(0.3) : 0);
+    }
+    case 13:                             /* GLASS: the fundamental and a sparse high cluster, brightening */
+        if (h == 1u)
+            return 1;
+        return (h >= 9u && (hash32(h + 99u) & 3u) == 0u) ? t * K(0.7) * gauss(hr - 24, 10) + K(0.05) : 0;
+    case 14:                             /* SUB: fundamental and octave, a saw tail growing in */
+        return h == 1u ? 1 : h == 2u ? K(0.5) * t : t * t / (hr * R_SQRT(hr));
+    case 15: {                           /* CLANG: partials near a stretched series: close to inharmonic */
+        real m = K(1.2) + K(1.6) * t, q = hr / m;   /* (x 1.2 .. 2.8) */
+        q -= R_FLOOR(q + K(0.5));
+        return (q < K(0.14) && q > -K(0.14)) ? 1 / R_SQRT(hr) : h == 1u ? K(0.5) : 0;
+    }
+    }
+    return 0;
+}
+
+void splfm_table_build(splfm_wt_t *wt, float *scratch, uint32_t id)
+{
+    float *sn = scratch, *tab = scratch + SIZE;
+    uint32_t i, m, f, h;
+    if (id == 0u || id >= SPLFM_NTABLES) {
+        splfm_tables(wt, scratch);
+        return;
+    }
+    for (i = 0; i < SIZE; i++)
+        sn[i] = (float)R_SIN(K(2.0) * R_PI * (real)i / (real)SIZE);
+    for (m = 0; m < SPLFM_WT_MIPS; m++) {
+        uint32_t H = MIPS[m];
+        for (f = 0; f < FRAMES; f++) {
+            real t = (real)f / (real)(FRAMES - 1u), peak = 0, norm;
+            float coef[49];
+            uint8_t cosine[49];
+            splfm_wt_t *out = wt + (m * FRAMES + f) * STRIDE;
+            for (h = 1; h <= H; h++) {
+                int c;
+                coef[h] = (float)recipe(id, t, h, f, &c);
+                cosine[h] = (uint8_t)c;
+            }
+            for (i = 0; i < SIZE; i++) {
+                real s0 = 0;
+                for (h = 1; h <= H; h++)
+                    if (coef[h] != 0.0f)
+                        s0 += (real)coef[h] * (real)sn[(i * h + (cosine[h] ? SIZE / 4u : 0u)) % SIZE];
+                tab[i] = (float)s0;
+                if ((s0 < 0 ? -s0 : s0) > peak)
+                    peak = s0 < 0 ? -s0 : s0;
+            }
+            norm = peak > K(1e-6) ? 1 / peak : 1;
+            for (i = 0; i < SIZE; i++) {
+#ifdef SPLFM_WT_FLOAT
+                out[i] = (float)((real)tab[i] * norm);
+#else
+                out[i] = (int16_t)iround((float)((real)tab[i] * norm) * 32767.0f);
+#endif
+            }
+            out[SIZE] = out[0];
+        }
+    }
+}
+
+int32_t splfm_table_wanted(const splfm_t *s) { return s->table_need; }
+void splfm_table_done(splfm_t *s, uint32_t id)
+{
+    s->table_built = (int32_t)id;
+    s->table_need = -1;
+}
+
 /* -------------------------------------------------------------- parameters --- */
 /* params.ts PARAMS: id, min, max, def, step */
 const splfm_param_t SPLFM_PARAMS[SPLFM_NPARAM] = {
@@ -149,6 +319,7 @@ const splfm_param_t SPLFM_PARAMS[SPLFM_NPARAM] = {
     {"spread", 0, 1, 0.6f, 0},
     {"subLevel", 0, 1, 0, 0},         {"subOct", -2, -1, -1, 1},     {"subShape", 0, 1, 0, 1},
     {"noiseLevel", 0, 1, 0, 0},       {"noiseColor", 0, 1, 0.3f, 0}, {"noiseTrack", 0, 1, 0, 0},
+    {"table", 0, SPLFM_NTABLES - 1, 0, 1}, {"warp", 0, 3, 0, 1},      {"warpAmt", 0, 1, 0, 0},
 };
 
 /* the fx targets from the fx parameters (engine.ts set()) */
@@ -243,6 +414,15 @@ void splfm_init(splfm_t *s, float sr, const splfm_wt_t *wt, int16_t *dl, int16_t
     s->rng = 0x2545F491u;
     s->urng = 0x9E3779B9u;
     s->uni_cap = 4u;
+    s->table_built = 0;                  /* (the caller filled table 0) */
+    s->table_need = -1;
+    s->tfade = 1.0f;
+    for (i = 0; i <= SIZE; i++)
+#ifdef SPLFM_WT_FLOAT
+        s->sine[i] = (float)R_SIN(K(2.0) * R_PI * (real)(i % SIZE) / (real)SIZE);
+#else
+        s->sine[i] = (int16_t)iround((float)R_SIN(K(2.0) * R_PI * (real)(i % SIZE) / (real)SIZE) * 32767.0f);
+#endif
     s->dl = dl;
     s->dr = dr;
     s->dlen = SPLFM_DELAY_LEN(sr);
@@ -449,6 +629,8 @@ typedef struct {
     int side;
     real sub, sub_mul, noise, n_color, n_track, mode_g;   /* the sub's level and pitch ratio; the noise's level, colour, tracking */
     int32_t sub_sq;
+    int32_t warp;                        /* 0 off, 1 sync, 2/3 bend */
+    real wk;                             /* sync: the ratio; bend: the curve */
 } span_t;
 
 /* the unison copies: places t in [-1, 1], the centre first (copy 0 is the website's voice), then outwards */
@@ -535,13 +717,13 @@ static real subn_sample(const splfm_t *s, splfm_voice_t *v, const span_t *c, con
         real ph = PH(v->sub_phase), y;
         if (c->sub_sq) {
             y = (ph < K(0.5) ? 1 : -1) + blep(ph, q->dt) - blep(ph + K(0.5) - R_FLOOR(ph + K(0.5)), q->dt);
-        } else {                         /* frame 0 of the fullest mip: a sine */
+        } else {                         /* the engine's own sine */
             real pos = ph * SIZE, fr;
             int32_t j = (int32_t)pos;
             if (j >= (int32_t)SIZE)
                 j = (int32_t)SIZE - 1;
             fr = pos - j;
-            y = (s->wt[j] + (s->wt[j + 1] - s->wt[j]) * fr) * WT_SCALE;
+            y = (s->sine[j] + (s->sine[j + 1] - s->sine[j]) * fr) * WT_SCALE;
         }
         x += y * q->sub_g;
         ph_step(&v->sub_phase, q->sinc);
@@ -578,7 +760,10 @@ static void voice_one(splfm_t *s, splfm_voice_t *v, const span_t *c, float *mid,
     for (u = 0; u < c->nu; u++)
         inc[u] = PINC(f * c->mul[u] / sr);
     mod_inc = PINC(f * c->ratio / sr);
-    mip = f < 220 ? 0 : f < 900 ? 1 : 2;
+    {                                    /* (sync's restarts raise the harmonics: a smaller level) */
+        real fm_ = c->warp == 1 ? f * c->wk : f;
+        mip = fm_ < 220 ? 0 : fm_ < 900 ? 1 : 2;
+    }
     tA = s->wt + ((uint32_t)mip * FRAMES + (uint32_t)c->fi) * STRIDE;
     tB = tA + STRIDE;
     gain = c->gain * v->vel * K(0.55) * WT_SCALE * c->ug;   /* (the int16 tables' scale folded in) */
@@ -615,8 +800,15 @@ static void voice_one(splfm_t *s, splfm_voice_t *v, const span_t *c, float *mid,
         /* the carrier's copies: the phase-modulated wavetable, between frames and samples (the index clamped: a tiny
          * negative phase can round to 1.0, Sprint 3e) */
         for (u = 0; u < c->nu; u++) {
-            real ph = PH(v->phase[u]) + pm, pos, fr, va, vb, x;
+            real ph = PH(v->phase[u]), pos, fr, va, vb, x;
             int32_t j;
+            if (c->warp == 1) {          /* sync: restarts wk times a cycle */
+                ph *= c->wk;
+                ph -= R_FLOOR(ph);
+            } else if (c->warp) {        /* bend: p / (p + (1 - p) k) */
+                ph = ph / (ph + (1 - ph) * c->wk);
+            }
+            ph += pm;
             ph -= R_FLOOR(ph);
             pos = ph * SIZE;
             j = (int32_t)pos;
@@ -746,6 +938,12 @@ void splfm_voice_render(splfm_t *s, float *out, uint32_t n)   /* render(): one s
     c.noise = p[SPLFM_NOISE_LEVEL];
     c.n_color = p[SPLFM_NOISE_COLOR];
     c.n_track = p[SPLFM_NOISE_TRACK];
+    c.warp = iround(p[SPLFM_WARP]);
+    if (c.warp < 0 || c.warp > 3)
+        c.warp = 0;
+    c.wk = c.warp == 1 ? 1 + (real)p[SPLFM_WARP_AMT] * 7          /* sync: the carrier restarts up to 8x a cycle */
+         : c.warp == 2 ? 1 + (real)p[SPLFM_WARP_AMT] * 7          /* bend+: the cycle's start stretched */
+         : 1 / (1 + (real)p[SPLFM_WARP_AMT] * 7);                 /* bend-: its end */
     if (c.side)
         for (i = 0; i < n; i++)
             side[i] = 0;
@@ -755,6 +953,30 @@ void splfm_voice_render(splfm_t *s, float *out, uint32_t n)   /* render(): one s
             voice_one(s, &s->v[k], &c, out, side, n, first);
             first = 0;
         }
+    {                                    /* a table change: down 5 ms, wait for the host's build, back up 10 ms */
+        int32_t want = iround(p[SPLFM_TABLE]);
+        float dn = 1.0f / (0.005f * s->sr), up = 1.0f / (0.010f * s->sr), g = s->tfade;
+        if (want != s->table_built || g < 1.0f) {
+            for (i = 0; i < n; i++) {
+                if (want != s->table_built) {
+                    g -= dn;
+                    if (g <= 0.0f) {
+                        g = 0.0f;
+                        if (s->table_need != want)
+                            s->table_need = want;
+                    }
+                } else if (g < 1.0f) {
+                    g += up;
+                    if (g > 1.0f)
+                        g = 1.0f;
+                }
+                out[i] *= g;
+                if (c.side)
+                    side[i] *= g;
+            }
+            s->tfade = g;
+        }
+    }
     broken |= svf(out, n, &s->ic1, &s->ic2, a1, a2, a3);
 
     /* the side (the copies' stereo spread), through its own filter, rung out when the spread stops */

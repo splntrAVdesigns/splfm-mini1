@@ -17,12 +17,12 @@ typedef struct {
 } page_t;
 static const page_t PAGES[PG_N] = {
     {"PLAY", "", {-1, -1, -1, -1}, {-1, -1}},
-    {"OSC", "WAVETABLE  SINE > TRI > SAW", {SPLFM_WT_POS, SPLFM_SEMI, SPLFM_FINE, SPLFM_LEVEL}, {SPLFM_OCTAVE, SPLFM_RETRIG}},
+    {"OSC", "WAVETABLE", {SPLFM_WT_POS, SPLFM_SEMI, SPLFM_FINE, SPLFM_LEVEL}, {SPLFM_TABLE, SPLFM_WARP}},
     {"FM", "FM OPERATOR  B > A", {SPLFM_RATIO, SPLFM_FM_AMOUNT, SPLFM_FM_FEEDBACK, SPLFM_OP_ENV}, {-1, -1}},
-    {"ENV", "AMP ENVELOPE  ADSR", {SPLFM_ATTACK, SPLFM_DECAY, SPLFM_SUSTAIN, SPLFM_RELEASE}, {-1, -1}},
+    {"ENV", "AMP ENVELOPE  ADSR", {SPLFM_ATTACK, SPLFM_DECAY, SPLFM_SUSTAIN, SPLFM_RELEASE}, {SPLFM_RETRIG, -1}},
     {"LFO", "LFO 1", {SPLFM_LFO_RATE, SPLFM_LFO_AMOUNT, -1, -1}, {SPLFM_LFO_DEST, SPLFM_LFO_SHAPE}},
     {"FX", "FILTER  DRIVE  DELAY", {SPLFM_CUTOFF, SPLFM_RES, SPLFM_DRIVE, SPLFM_MIX}, {SPLFM_DELAY_TIME, SPLFM_FEEDBACK}},
-    {"VOICE", "VOICES  UNISON", {SPLFM_UNISON, SPLFM_DETUNE, SPLFM_SPREAD, -1}, {SPLFM_VOICES, -1}},
+    {"VOICE", "VOICES  UNISON", {SPLFM_UNISON, SPLFM_DETUNE, SPLFM_SPREAD, SPLFM_WARP_AMT}, {SPLFM_VOICES, SPLFM_OCTAVE}},
     {"SUB", "SUB OSC  NOISE", {SPLFM_SUB_LEVEL, SPLFM_NOISE_LEVEL, SPLFM_NOISE_COLOR, SPLFM_NOISE_TRACK}, {SPLFM_SUB_OCT, SPLFM_SUB_SHAPE}},
 };
 /* the button that opens each page (pressed again, or HOME: the Play view). VOICE and SUB are OSC's second and
@@ -34,7 +34,7 @@ static const char *const P_LABEL[SPLFM_NPARAM] = {
     "WT POS", "SEMI", "FINE", "LEVEL", "OCT", "RETRIG", "RATIO", "AMOUNT", "FEEDBK", "OP ENV",
     "ATTACK", "DECAY", "SUSTAIN", "RELEASE", "RATE", "AMOUNT", "DEST", "SHAPE",
     "CUTOFF", "RES", "DRIVE", "DLY MIX", "TIME", "FEEDBK", "MODE", "UNISON", "DETUNE", "SPREAD",
-    "SUB", "OCT", "WAVE", "NOISE", "COLOR", "KEY TRK"};
+    "SUB", "OCT", "WAVE", "NOISE", "COLOR", "KEY TRK", "TABLE", "WARP", "WARP"};
 static uint32_t p_exp(uint32_t id)       /* knob travel is logarithmic (times, frequencies) */
 {
     return id == SPLFM_ATTACK || id == SPLFM_DECAY || id == SPLFM_RELEASE || id == SPLFM_LFO_RATE || id == SPLFM_CUTOFF;
@@ -173,6 +173,12 @@ static void p_text(uint32_t id, float v, char *b)   /* params.ts fmt(), in the F
     case SPLFM_DELAY_TIME: text_cat(b, TIME[clamp(r, 0, 3)]); return;
     case SPLFM_FEEDBACK: text_cat(b, FB[clamp(r, 0, 3)]); return;
     case SPLFM_VOICES: text_cat(b, r == 2 ? "ECO 8" : r == 1 ? "POLY 4" : "MONO"); return;
+    case SPLFM_TABLE: text_cat(b, SPLFM_TABLE_NAMES[clamp(r, 0, (int32_t)SPLFM_NTABLES - 1)]); return;
+    case SPLFM_WARP: {
+        static const char *const W[4] = {"OFF", "SYNC", "BEND+", "BEND-"};
+        text_cat(b, W[clamp(r, 0, 3)]);
+        return;
+    }
     case SPLFM_SUB_OCT: text_cat(b, r <= -2 ? "-2 OCT" : "-1 OCT"); return;
     case SPLFM_SUB_SHAPE: text_cat(b, r ? "SQR" : "SINE"); return;
     case SPLFM_UNISON:
@@ -443,9 +449,20 @@ static void disp_osc(void)
     }
     {                                    /* the frame WT POS picks, in front */
         const splfm_wt_t *a = wt + (uint32_t)fi * (SPLFM_WT_SIZE + 1u), *b = a + (SPLFM_WT_SIZE + 1u);
+        int32_t wm = clamp(iround(pg.p[SPLFM_WARP]), 0, 3);
+        float wa = pg.p[SPLFM_WARP_AMT], wk = wm == 3 ? 1.0f / (1.0f + wa * 7.0f) : 1.0f + wa * 7.0f;
         for (i = 0; i < 200; i++) {
-            uint32_t k = (uint32_t)i * SPLFM_WT_SIZE / 200u;
-            float v = ((float)a[k] + ((float)b[k] - (float)a[k]) * ff) * (1.0f / 32767.0f);
+            float ph = (float)i / 200.0f;
+            uint32_t k;
+            float v;
+            if (wm == 1) {               /* the warp, as the engine's (sync, bend) */
+                ph *= wk;
+                ph -= (float)(int32_t)ph;
+            } else if (wm) {
+                ph = ph / (ph + (1.0f - ph) * wk);
+            }
+            k = (uint32_t)(ph * (float)SPLFM_WT_SIZE) & (SPLFM_WT_SIZE - 1u);
+            v = ((float)a[k] + ((float)b[k] - (float)a[k]) * ff) * (1.0f / 32767.0f);
             ys[i] = (int16_t)(DY + 70 - (int32_t)(v * 20.0f));
         }
         ui_wave(ys, 200, DX + 12, 12, -1);
@@ -662,7 +679,16 @@ static void draw_display(uint32_t now)
     case PG_SUB: disp_sub(); break;
     }
     cv_rect(DX + 1, DY + 1, VW - 2, 15, C_BOX);   /* the title bar, over the picture */
-    cv_text(DX + 5, DY + 1, &FONT_XS, p->title, C_CYAN);
+    if (pg.page == PG_OSC) {             /* WAVETABLE and the table's name */
+        char ti[32];
+        ti[0] = 0;
+        text_cat(ti, p->title);
+        text_cat(ti, "  ");
+        text_cat(ti, SPLFM_TABLE_NAMES[clamp(iround(pg.p[SPLFM_TABLE]), 0, (int32_t)SPLFM_NTABLES - 1)]);
+        cv_text(DX + 5, DY + 1, &FONT_XS, ti, C_CYAN);
+    } else {
+        cv_text(DX + 5, DY + 1, &FONT_XS, p->title, C_CYAN);
+    }
     s[0] = 0;
     if (pg.flash_id >= 0 && now < pg.flash_until && on_page(pg.page, pg.flash_id)) {   /* turned last, for a moment */
         text_cat(s, P_LABEL[pg.flash_id]);
