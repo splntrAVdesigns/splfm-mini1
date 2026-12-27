@@ -130,6 +130,7 @@ static void ev_drain(void)                   /* audio interrupt: the main loop's
  * limiter) and of the frames rendered, written here, read by the UI as differences (no reset, no race) */
 enum { DSP_VOICE, DSP_FX, DSP_LIMIT, DSP_N };
 static volatile uint32_t dsp_ticks[DSP_N], dsp_frames;
+static volatile uint32_t dsp_peak;        /* the heaviest 128-frame block since GLO's readout last looked, % of its time */
 
 /* what plays, for the Play view's scope and bars: the mono sum after the limiter (before MASTER), the latest
  * SCOPE_N samples; written here, read by the UI */
@@ -159,6 +160,12 @@ void app_render(int32_t *lr, uint32_t n, uint32_t master_q12)
         dsp_ticks[DSP_FX] += t2 - t1;
         dsp_ticks[DSP_LIMIT] += t3 - t2;
         dsp_frames += m;
+        {                                    /* this block's share of its own time: m frames at 44.1 kHz are m x 544
+                                              * ticks of 24 a us (32-bit sums: no 64-bit divide on the FM-1) */
+            uint32_t dt = t3 - t0, pc = (dt < 40000000u ? dt * 100u : 0xFFFFFFFFu) / (m * 544u);
+            if (pc > dsp_peak)
+                dsp_peak = pc;
+        }
         for (i = 0; i < m; i++) {
             float mono_out = (l[i] + r[i]) * 0.5f;
             scope_ring[(scope_w + i) & (SCOPE_N - 1u)] = (int16_t)(fm_clampf(mono_out, -1.0f, 1.0f) * 32767.0f);
@@ -522,7 +529,7 @@ void app_frame(void)
         for (i2 = 0; i2 < DSP_N; i2++)
             was[i2] = dsp_pct[i2];
         dsp_update();
-        if (plat_cpu_pct() != last_cpu || was[0] != dsp_pct[0] || was[1] != dsp_pct[1] || was[2] != dsp_pct[2])
+        if (plat_cpu_pct() != last_cpu || was[0] != dsp_pct[0] || was[1] != dsp_pct[1] || was[2] != dsp_pct[2] || pg.detail)
             ui.redraw = 1;
         last_cpu = plat_cpu_pct();
     }

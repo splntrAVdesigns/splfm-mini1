@@ -664,7 +664,7 @@ static void ui_footer(int32_t y, int left_preset)
     uint32_t pct = plat_master() * 100u / 4096u;
     t[0] = 0;
     if (pg.detail) {                     /* GLO: where the CPU goes (voice, fx, limiter) */
-        static const char *const N[DSP_N] = {"VC ", "  FX ", "  LM "};
+        static const char *const N[DSP_N] = {"VC ", " FX ", " LM "};
         uint32_t i;
         for (i = 0; i < DSP_N; i++) {
             text_cat(t, N[i]);
@@ -686,6 +686,23 @@ static void ui_footer(int32_t y, int left_preset)
     }
     cv_text(8, y, &FONT_XS, t, C_LBL2);
     t[0] = 0;
+    if (pg.detail) {                     /* GLO: the heaviest block lately, and the audio's dropouts since boot */
+        static uint32_t pk, pk_at;
+        uint32_t now = plat_ms();
+        if (dsp_peak > pk || now - pk_at >= 2000u) {   /* (held 2 s) */
+            pk = dsp_peak;
+            pk_at = now;
+            dsp_peak = 0;
+        }
+        text_cat(t, "PK ");
+        int_text((int32_t)pk, v);
+        text_cat(t, v);
+        text_cat(t, "%  XR ");
+        int_text((int32_t)plat_xruns(), v);
+        text_cat(t, v);
+        cv_text(232 - text_w(&FONT_XS, t), y, &FONT_XS, t, plat_xruns() ? C_TXT : C_LBL2);
+        return;
+    }
     text_cat(t, "VOL ");
     int_text((int32_t)pct, v);
     text_cat(t, v);
