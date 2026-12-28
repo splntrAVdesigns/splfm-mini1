@@ -87,6 +87,7 @@ base64url, a block appended as `01` and its 26 bytes as they are).
 | `12` | RENAME | slot, name | ACK |
 | `13` | CLEAR | slot | ACK. The slot is empty (if it was playing, the FM-1 goes to the first factory preset). |
 | `14` | SELECT | preset | ACK. The FM-1 plays that preset or user slot. |
+| `15` | OCTAVE | o (the octave + 2: 0..4) | ACK (4: out of range). The keys' octave, from the Lab's OCT; the FM-1 says OCTAVE back. |
 
 ## Replies from the FM-1
 
@@ -96,6 +97,7 @@ base64url, a block appended as `01` and its 26 bytes as they are).
 | `42` | PATCH | a patch |
 | `43` | CHANGED | the preset in use (2 bytes): unasked, once a HELLO has come, when the sound playing changed on the FM-1 itself (a preset, a knob, the pattern or the arp) and then held still for 200 ms. The Lab follows with GET EDIT. Changes a frame made (PUT EDIT, SELECT, …) send none. |
 | `45` | PLAYING | on (1 playing, 0 stopped), step (0..15 the step it plays, 127 none): unasked, once a HELLO has come, when the sequencer starts, stops or steps. The Lab shows the FM-1's playhead from it. |
+| `46` | OCTAVE | o (the keys' octave + 2: 0..4 for -2..+2): unasked, once a HELLO has come (and again at each HELLO) and whenever the octave changes. The Lab shows it as OCT o + 1 (OCT 3 = octave 0, the keys from F3). |
 | `44` | NAMES | bank, then 16 names |
 | `7E` | ACK | the command, a status |
 
@@ -123,3 +125,6 @@ Once a HELLO has come, the FM-1 sends the notes its arp and its sequencer play a
 channel; the arp's at velocity 100, the sequencer's 127 accented and 92 not), as it always sends its keys' notes. With
 the arp on, the keys' own notes are not sent: the arp's are, so a listener hears the arp once. The Lab plays them: one
 player (the FM-1's), heard on both.
+
+Notes that come in over MIDI (the Lab's keys while linked, a DAW's) light the FM-1's keys they fall on, as its own
+keys, its arp and its sequencer do.

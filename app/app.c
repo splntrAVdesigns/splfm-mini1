@@ -179,6 +179,7 @@ static uint32_t ck_r24;                  /* IN: the last render's start, on plat
 static uint32_t ck_last_i, ck_quiet;     /* IN: the last tick's frame (whole), frames since it; */
 static float ck_last_f, ck_len;          /*     its fraction; a tick's length, smoothed (0: not yet) */
 static int ck_ext;                       /* IN: following */
+static volatile uint32_t midi_held[4];   /* the notes MIDI holds down (bit n: note n): they light their keys too */
 static volatile uint32_t ck_transport;   /* IN: Start / Stop counted (the UI's PLAY follows) */
 static volatile uint32_t ck_next_i;      /* OUT: the next tick's frame, whole and fraction */
 static volatile float ck_next_f;
@@ -214,14 +215,19 @@ static void midi_in(uint32_t n)              /* audio interrupt: the packets tha
             midi_last_port = (uint32_t)port;
             midi_count++;
         }
-        if ((st & 0xF0u) == 0x90u && d2)     /* (through the player: the arp plays MIDI's notes too) */
+        if ((st & 0xF0u) == 0x90u && d2) {   /* (through the player: the arp plays MIDI's notes too) */
             splfm_key(&syn, (int32_t)d1, (float)d2 / 127.0f, 1);
-        else if ((st & 0xF0u) == 0x80u || (st & 0xF0u) == 0x90u)
+            midi_held[d1 >> 5 & 3u] |= 1u << (d1 & 31u);
+        } else if ((st & 0xF0u) == 0x80u || (st & 0xF0u) == 0x90u) {
             splfm_key(&syn, (int32_t)d1, 0, 0);
+            midi_held[d1 >> 5 & 3u] &= ~(1u << (d1 & 31u));
+        }
         else if ((st & 0xF0u) == 0xE0u)      /* pitch bend: +-2 semitones */
             splfm_bend(&syn, (float)((int32_t)(d1 | (d2 & 0x7Fu) << 7) - 8192) * (2.0f / 8192.0f));
-        else if ((st & 0xF0u) == 0xB0u && (d1 == 120u || d1 == 123u))   /* all sound / all notes off */
+        else if ((st & 0xF0u) == 0xB0u && (d1 == 120u || d1 == 123u)) {   /* all sound / all notes off */
             splfm_all_off(&syn);
+            midi_held[0] = midi_held[1] = midi_held[2] = midi_held[3] = 0;
+        }
     }
 }
 
@@ -1044,6 +1050,11 @@ static void input(void)
     ui.keys = keys;
     ui.btn = btn;
     ui.lit = keys | key_lit(syn.pl.cur) | key_lit(syn.sq.cur);   /* (the arp's and the sequencer's notes light their keys) */
+    for (k = 0; k < NKEYS; k++) {            /* and MIDI's (the Lab's keys while linked, a DAW's): theirs */
+        int32_t n = 53 + (int32_t)k + 12 * set.octave;
+        if (n >= 0 && n < 128 && (midi_held[n >> 5] >> (n & 31) & 1u))
+            ui.lit |= 1u << k;
+    }
     /* the buttons lit for what is on: ARP on (LATCH half-lit), PLAY while the pattern plays (red during step
      * entry), REC during step entry; SAVE with changes to save */
     ui.lit_btn = btn | (set_dirty ? 1u << B_SAVE : 0u) | (ui.arp == 1u ? 1u << B_ARP : 0u) |
