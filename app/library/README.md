@@ -24,6 +24,9 @@
 3. Notes from the audition are tuned here; the bank is merged.
 4. When all 8 banks are approved, the firmware takes the library (one table in splfm patch v2, ~26 KB of flash),
    PRESET shows `B1·03 ACID LINE`, and the old factory numbers map to the new ones.
+   **Choosing a bank on the FM-1 (Blang, Dec 28):** a BANKS screen: HOME on the Play view opens it, listing B1 BASS …
+   B8 and the user banks U1–U8; PRESET picks a bank, HOME or any page goes back. PRESET then steps through that
+   bank's 16 sounds, wrapping at the end.
 
 ## Format
 
