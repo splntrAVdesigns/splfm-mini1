@@ -1,0 +1,74 @@
+# F3 part 3: the factory library on the FM-1 (app/library_data.h, from app/library/bank*.json): 128 sounds, 8 banks
+# of 16 (set.preset bank * 16 + sound, shown B1-03). PRESET steps round the bank in use; GLO a third time opens
+# BANKS, where PRESET chooses the bank (the user banks with no sound passed over) and its first sound plays. Bank 5's
+# sounds bring their pattern, tempo and arp. A settings record from before the library has its old factory number
+# mapped. Run by tests/run_tests.sh:
+#   app/build/host/splfm-mini1_host app/tests/library.txt app/build/scenarios
+wait 600
+expect preset 0
+# B1-01 SUB BASS as its bank file has it: WT POS 0.04, CUTOFF 700, SUB 0.35, GLIDE LEGATO
+expect engine0 40
+expect engine18 700000
+expect engine28 350
+expect engine78 2000
+shot lib-play.png
+# PRESET round B1: B1-02, back to B1-01, then B1-16
+turn PRESET 1
+wait 30
+expect preset 1
+turn PRESET -2
+wait 30
+expect preset 15
+turn PRESET 1
+wait 30
+expect preset 0
+# GLO: GLOBAL, ARP, BANKS, then the Play view
+tap GLO
+wait 30
+expect page 13
+tap GLO
+wait 30
+expect page 14
+tap GLO
+wait 30
+expect page 16
+shot lib-banks.png
+# BANKS: PRESET picks the bank, its first sound plays: B2-01, B5-01 (its pattern: 130 BPM, the arp off)
+turn PRESET 1
+wait 30
+expect preset 16
+turn PRESET 3
+wait 30
+expect preset 64
+expect bpm10 1300
+expect seq_note1 33
+expect seq_note3 45
+expect arp 0
+shot lib-banks5.png
+# back past B1 (no user bank holds a sound): round to B8
+turn PRESET -5
+wait 30
+expect preset 112
+tap GLO
+wait 30
+expect page 0
+# PRESET in B8: round it (B8-16, B8-01)
+turn PRESET -1
+wait 30
+expect preset 127
+turn PRESET 1
+wait 30
+expect preset 112
+# an ARP sound (B5-11 HOUSE ARP): the arp latched
+select 74
+wait 30
+expect arp 2
+# the settings saved before the library: F4's record with the old factory presets (the Lab's ten, the templates)
+settings_slp4 8
+expect preset 1
+settings_slp4 0
+expect preset 117
+settings_slp4 12
+expect preset 120
+settings_slp4 130
+expect preset 0

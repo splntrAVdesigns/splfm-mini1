@@ -17,9 +17,10 @@ expect dirty 1
 turn PRESET 1
 wait 30
 expect preset 1
+# PRESET steps round its bank (B1: back past B1-01 to B1-16)
 turn PRESET -2
 wait 30
-expect preset 12
+expect preset 15
 turn PRESET 2
 wait 30
 expect preset 1
@@ -48,7 +49,7 @@ expect peak_db_min -30
 midi 80 3C 00
 listen
 wait 100
-said SPLFM-MINI1. OCTAVE +1. PRESET SUB BASS
+said SPLFM-MINI1. OCTAVE +1. PRESET REESE GROWL
 # ARP: OFF -> ON -> LATCH -> OFF
 tap ARP
 wait 30

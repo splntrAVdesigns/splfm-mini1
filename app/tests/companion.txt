@@ -15,10 +15,10 @@ expect_sysex F0 00 32 05 43 00 00 00 02 00 00 00 40 00 00 00 00 73 01 F7
 sysex F0 00 32 05 1B 00 00 40 02 00 00 68 07 F7
 expect_sysex F0 00 32 05 63 00 00 40 02 00 00 00 40 00 00 00 00 47 21 61 29 6C 1B F7
 sysex_out
-# saved, and the app took it (app_file_changed): octave +2, Sub Bass
+# saved, and the app took it (app_file_changed): octave +2, Sub Bass (old preset 1: the library's B1-01 SUB BASS)
 expect store_writes 1
 expect octave 2
-expect preset 1
+expect preset 0
 expect dirty 0
 # read it back: 256 bytes from 0, the 8 there are
 sysex F0 00 32 05 4B 00 00 40 00 00 00 00 00 00 00 00 00 01 7A 03 F7

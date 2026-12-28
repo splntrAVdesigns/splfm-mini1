@@ -23,7 +23,7 @@ All bytes between `F0` and `F7` are 7-bit. A frame is at most 640 bytes, and the
 **Values in the payload:**
 - **Numbers up to 16383** are two bytes: low 7 bits, then high 7 bits.
 - **A slot** is 0–127: U1-01 is 0, and U8-16 is 127 (bank × 16 + slot − 1). `7F 7F` means the sound playing now.
-- **A preset** uses the FM-1's own numbers: 0 to 12 for the factory presets, and 128 + slot for a user slot.
+- **A preset** uses the FM-1's own numbers: 0 to 127 for the factory library (bank × 16 + sound: 0 is B1-01, 18 is B2-03), and 128 + slot for a user slot.
 - **A name** is 15 bytes of ASCII, 0x20–0x7E, padded with 0.
 
 ## The patch: splfm patch v2
@@ -85,7 +85,7 @@ base64url, a block appended as `01` and its 26 bytes as they are).
 | `10` | PUT EDIT | a patch (slot `7F 7F`) | ACK. The FM-1 plays it now, as an edit of the preset in use; nothing is saved. |
 | `11` | PUT SLOT | a patch | ACK. Saved to the slot (if that slot is playing, it plays the new patch). |
 | `12` | RENAME | slot, name | ACK |
-| `13` | CLEAR | slot | ACK. The slot is empty (if it was playing, the FM-1 goes to the first factory preset). |
+| `13` | CLEAR | slot | ACK. The slot is empty (if it was playing, the FM-1 goes to B1-01). |
 | `14` | SELECT | preset | ACK. The FM-1 plays that preset or user slot. |
 | `15` | OCTAVE | o (the octave + 2: 0..4) | ACK (4: out of range). The keys' octave, from the Lab's OCT; the FM-1 says OCTAVE back. |
 

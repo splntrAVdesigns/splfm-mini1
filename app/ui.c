@@ -9,7 +9,7 @@
 static int32_t iround(float v) { return (int32_t)(v < 0.0f ? v - 0.5f : v + 0.5f); }
 
 /* ------------------------------------------------------------------ pages --- */
-enum { PG_PLAY, PG_OSC, PG_FM, PG_ENV, PG_LFO, PG_FX, PG_VOICE, PG_SUB, PG_FILTER, PG_MENV, PG_MATRIX, PG_LFO2, PG_SPACE, PG_GLOBAL, PG_ARP, PG_SEQ, PG_N };
+enum { PG_PLAY, PG_OSC, PG_FM, PG_ENV, PG_LFO, PG_FX, PG_VOICE, PG_SUB, PG_FILTER, PG_MENV, PG_MATRIX, PG_LFO2, PG_SPACE, PG_GLOBAL, PG_ARP, PG_SEQ, PG_BANKS, PG_N };
 typedef struct {
     const char *tab, *title;
     int8_t knob[4];                      /* K1-K4: SPLFM_* ids, -1 free */
@@ -34,11 +34,12 @@ static const page_t PAGES[PG_N] = {
     {"GLO", "GLOBAL  TEMPO  MIDI", {SPLFM_BPM, SPLFM_SWING, SPLFM_MIDI_CH, SPLFM_SYNC}, {SPLFM_SCALE, SPLFM_ROOT}},
     {"ARP", "ARPEGGIATOR", {SPLFM_ARP_RATE, SPLFM_ARP_OCT, SPLFM_ARP_GATE, SPLFM_SWING}, {SPLFM_ARP_MODE, -1}},
     {"SEQ", "STEP SEQUENCER", {-1, -1, -1, -1}, {-1, -1}},   /* (its knobs are the pattern's: seq_knob) */
+    {"BANKS", "PRESET BANKS", {-1, -1, -1, -1}, {-1, -1}},   /* (GLO's third page: PRESET picks the bank) */
 };
 /* the button that opens each page (pressed again, or HOME: the Play view). VOICE and SUB are OSC's second and
  * third pages: EDIT goes OSC -> VOICE -> SUB -> the Play view */
 static const uint8_t PAGE_BTN[PG_N] = {B_HOME, B_EDIT, B_SEL, B_ENV, B_LFO, B_FX, 0xFFu, 0xFFu, 0xFFu, 0xFFu, 0xFFu, 0xFFu,
-                                       0xFFu, B_GLO, 0xFFu, B_SEQ};
+                                       0xFFu, B_GLO, 0xFFu, B_SEQ, 0xFFu};
 /* the second (and third) pages: FILTER is FX's, MOD ENV is ENV's, LFO 2 and MATRIX are LFO's, VOICE and SUB EDIT's. Each
  * shows in its first page's tab */
 static uint32_t page_parent(uint32_t pgi)
@@ -482,17 +483,23 @@ static void ui_ring(int32_t cx, int32_t cy, float frac, int lit)   /* a knob: it
     }
 }
 
-static void preset_num(char *t)          /* "09" (a factory preset), "U1-03" (a user slot) */
+static void lib_tag(uint32_t p, char *t)   /* a library sound's "B1-03" (bank 1, sound 3) */
 {
-    if (set.preset >= USER_BASE) {
-        user_tag(set.preset - USER_BASE, t);
-        return;
-    }
-    t[0] = (char)('0' + (set.preset + 1u) / 10u);
-    t[1] = (char)('0' + (set.preset + 1u) % 10u);
-    t[2] = 0;
+    t[0] = 'B';
+    t[1] = (char)('1' + p / 16u % 8u);
+    t[2] = '-';
+    t[3] = (char)('0' + (p % 16u + 1u) / 10u);
+    t[4] = (char)('0' + (p % 16u + 1u) % 10u);
+    t[5] = 0;
 }
-static void preset_tag(char *t)          /* "09 REESE GROWL", "U1-03 REESE GROWL 2"; a sound the Lab sent: "LAB ACID SEQ" */
+static void preset_num(char *t)          /* "B1-03" (a library sound), "U1-03" (a user slot) */
+{
+    if (set.preset >= USER_BASE)
+        user_tag(set.preset - USER_BASE, t);
+    else
+        lib_tag(set.preset, t);
+}
+static void preset_tag(char *t)          /* "B1-03 ACID LINE", "U1-03 REESE GROWL 2"; a sound the Lab sent: "LAB ACID SEQ" */
 {
     char name[24];
     if (edit_name[0])
@@ -531,17 +538,9 @@ static void draw_header(uint32_t now)
         t[0] = 0;
         {
             char n[8];
-            preset_num(n);
-            if (set.preset >= USER_BASE)  /* "USER U1-03" */
-                text_cat(t, "USER ");
-            else
-                text_cat(t, "PRESET ");
+            preset_num(n);                /* "PRESET B1-03", "USER U1-03" */
+            text_cat(t, set.preset >= USER_BASE ? "USER " : "PRESET ");
             text_cat(t, n);
-            if (set.preset < USER_BASE) {
-                text_cat(t, " / ");
-                int_text((int32_t)NPRE, n);
-                text_cat(t, n);
-            }
         }
         x = 232 - text_w(&FONT_XS, t);
         cv_text(x, 2, &FONT_XS, t, C_LBL);
@@ -749,6 +748,33 @@ static void disp_global(void)
     }
 }
 /* ARP: its order over a chord (C, E, G) and its octaves, as steps from low to high; the state, and how to change it */
+/* BANKS: the library's 8 banks and the user's 8 (a user bank with no sounds: dim), the bank in use lit; under them
+ * that bank's name and how many sounds it holds, and the sound playing. PRESET picks the bank (bank_step, app.c) */
+static uint32_t bank_of(uint32_t p);
+static uint32_t bank_sounds(uint32_t b, uint32_t *out);
+static void disp_banks(void)
+{
+    uint32_t cur = bank_of(set.preset), b, order[16], n;
+    char t[40], v[8];
+    for (b = 0; b < LIB_BANKS + NBANKS; b++) {
+        int32_t x = DX + 6 + (int32_t)(b % 8u) * 27, y = DY + 22 + (int32_t)(b / 8u) * 24;
+        uint32_t has = bank_sounds(b, order) > 0;
+        t[0] = b < LIB_BANKS ? 'B' : 'U', t[1] = (char)('1' + b % 8u), t[2] = 0;
+        cv_rect(x, y, 24, 19, b == cur ? C_LITBG : C_CHIP);
+        cv_rect(x, y, 24, 1, b == cur ? C_CYAN : C_CHIPBD);
+        cv_text(x + 12 - text_w(&FONT_XS, t) / 2, y + 5, &FONT_XS, t, b == cur ? C_CYAN : has ? C_TXT : C_TRACK);
+    }
+    n = bank_sounds(cur, order);
+    t[0] = cur < LIB_BANKS ? 'B' : 'U', t[1] = (char)('1' + cur % 8u), t[2] = ' ', t[3] = 0;
+    text_cat(t, cur < LIB_BANKS ? LIB_TITLE[cur] : "USER");
+    text_cat(t, "  ");
+    int_text((int32_t)n, v);
+    text_cat(t, v);
+    text_cat(t, n == 1u ? " SOUND" : " SOUNDS");
+    cv_text(DX + 6, DY + 74, &FONT_XS, t, C_TXT);
+    preset_tag(t);
+    cv_text(DX + 6, DY + 86, &FONT_XS, t, C_CYAN);
+}
 static void disp_arp(void)
 {
     static const char *const AS[3] = {"OFF  (PRESS ARP)", "ON", "LATCH"};
@@ -1090,6 +1116,7 @@ static void draw_display(uint32_t now)
     case PG_GLOBAL: disp_global(); break;
     case PG_ARP: disp_arp(); break;
     case PG_SEQ: disp_seq(); break;
+    case PG_BANKS: disp_banks(); break;
     }
     cv_rect(DX + 1, DY + 1, VW - 2, 15, C_BOX);   /* the title bar, over the picture */
     if (pg.page == PG_OSC) {             /* WAVETABLE and the table's name */
@@ -1132,6 +1159,15 @@ static void draw_knobs(uint32_t now)
         draw_seq_knobs(now);
         return;
     }
+    if (pg.page == PG_BANKS) {           /* no knobs here: how to use it */
+        cv_begin(240, 62, C_BG);
+        cv_text(120 - text_w(&FONT_XS, "TURN PRESET TO CHOOSE A BANK") / 2, 14, &FONT_XS, "TURN PRESET TO CHOOSE A BANK", C_TXT);
+        cv_text(120 - text_w(&FONT_XS, "THEN PRESET STEPS THROUGH ITS SOUNDS") / 2, 30, &FONT_XS,
+                "THEN PRESET STEPS THROUGH ITS SOUNDS", C_LBL);
+        cv_text(120 - text_w(&FONT_XS, "GLO: BACK") / 2, 46, &FONT_XS, "GLO: BACK", C_LBL2);
+        cv_blit(0, 122);
+        return;
+    }
     cv_begin(240, 62, C_BG);
     for (j = 0; j < 4u; j++) {
         int32_t x = 8 + (int32_t)j * 56, id = p->knob[j], lit = id >= 0 && id == pg.flash_id && now < pg.flash_until;
@@ -1172,11 +1208,6 @@ static void ui_footer(int32_t y, int left_preset)
         text_cat(t, set.preset >= USER_BASE ? "USER " : "PRESET ");
         preset_num(v);
         text_cat(t, v);
-        if (set.preset < USER_BASE) {
-            text_cat(t, " / ");
-            int_text((int32_t)NPRE, v);
-            text_cat(t, v);
-        }
         if (ui.arp)
             text_cat(t, ui.arp == 2u ? "  LATCH" : "  ARP");
         if (ui.seq_rec)
@@ -1683,7 +1714,9 @@ static int ui_button(uint32_t k)        /* 1: it was a page's or the Play view's
                 pg.page = PG_PLAY;
             else if (i == PG_GLOBAL && pg.page == PG_GLOBAL)   /* GLO again: the ARP page */
                 pg.page = pg.last_page = PG_ARP;
-            else if (i == PG_GLOBAL && pg.page == PG_ARP)
+            else if (i == PG_GLOBAL && pg.page == PG_ARP)   /* GLO a third time: BANKS */
+                pg.page = pg.last_page = PG_BANKS;
+            else if (i == PG_GLOBAL && pg.page == PG_BANKS)
                 pg.page = PG_PLAY;
             else if (i == PG_PLAY)
                 pg.page = pg.page == PG_PLAY ? pg.last_page : PG_PLAY;

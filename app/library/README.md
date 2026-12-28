@@ -8,7 +8,7 @@
 | 2 | LEAD | `bank2.json`, approved (Dec 28); WT POS movement added after |
 | 3 | PAD | `bank3.json`, approved (Dec 28) |
 | 4 | KEYS/PLUCK | `bank4.json`, approved (Dec 28) |
-| 5 | SEQ/ARP | `bank5.json`, in audition: 10 SEQ sounds (PLAY) and 6 ARP sounds (latched), each with its pattern, tempo and arp ("seq") |
+| 5 | SEQ/ARP | `bank5.json`, approved (Dec 28): 10 SEQ sounds (PLAY) and 6 ARP sounds (latched), each with its pattern, tempo and arp ("seq") |
 | 6 | FX/ATMOS | `bank6.json`, approved (Dec 28) |
 | 7 | EXPERIMENTAL | `bank7.json`, approved (Dec 28) |
 | 8 | CLASSICS + INIT | `bank8.json`, approved (Dec 28): the Lab's 5 sounds not in bank 1, reworked, and 11 Init templates (Blang: option B) |
@@ -22,11 +22,16 @@
 2. The site copies the bank into the Lab (`npm run sync:splfm-lib` in splntr-web), where it is auditioned in the
    preset menu's bank tabs. The Lab's C engine plays the FM-1's whole FX chain, so it sounds as the FM-1 will.
 3. Notes from the audition are tuned here; the bank is merged.
-4. When all 8 banks are approved, the firmware takes the library (one table in splfm patch v2, ~26 KB of flash),
-   PRESET shows `B1·03 ACID LINE`, and the old factory numbers map to the new ones.
-   **Choosing a bank on the FM-1 (Blang, Dec 28):** a BANKS screen: HOME on the Play view opens it, listing B1 BASS …
-   B8 and the user banks U1–U8; PRESET picks a bank, HOME or any page goes back. PRESET then steps through that
-   bank's 16 sounds, wrapping at the end.
+4. **On the FM-1 (all 8 approved Dec 28):** `python3 tools/gen_library.py CORE_PARAMS_JSON` writes
+   `app/library_data.h` (each sound's values that differ from the defaults, as floats, exactly what the Lab plays; bank
+   5's pattern blocks; ~18 KB of flash). `tests/run_tests.sh` checks it is up to date. The library is the FM-1's
+   factory presets: set.preset 0..127 is bank × 16 + sound, shown `B1-03 ACID LINE` (the FM-1's font has no `·`).
+   Settings saved before the library have their old factory number mapped (the Lab's ten and the three templates:
+   `LIB_OLD`).
+   **Choosing a bank (Blang, Dec 28):** GLO a third time (GLOBAL → ARP → BANKS) opens BANKS, listing B1 … B8 and
+   the user banks U1–U8 (one with no sound dim, and passed over); PRESET picks a bank and its first sound plays; GLO
+   again or HOME leaves. PRESET then steps through the bank in use, wrapping at the end (a user bank: its filled
+   slots).
 
 ## Format
 

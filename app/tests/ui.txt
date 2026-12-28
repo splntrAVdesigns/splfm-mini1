@@ -3,9 +3,9 @@
 #   app/build/host/splfm-mini1_host app/tests/ui.txt app/build/scenarios
 wait 600
 expect page 0
-turn PRESET 8
+# Reese Growl as F2 had it (the core's preset 8; the library's B1-02 is reworked): the knobs below expect its values
+core_preset 8
 wait 30
-expect preset 8
 midi 90 30 64
 wait 400
 shot ui-play.png
@@ -193,6 +193,11 @@ expect engine89 2000
 expect param87 2000
 turn PRESET -1
 wait 60
+core_preset 8
+wait 30
+tap GLO
+wait 30
+expect page 16
 tap GLO
 midi 80 30 00
 wait 100
@@ -415,6 +420,8 @@ tap SEQ
 wait 30
 # Phase F2b: VOICE, OSC's second page (EDIT on OSC); EDIT again: the Play view
 midi 80 30 00
+wait 30
+core_preset 8
 wait 30
 expect page 0
 tap EDIT

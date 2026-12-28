@@ -12,15 +12,16 @@
 #include "fastmath.h"
 #include "splfm_core.h"
 
-#define SET_MAGIC 0x34504C53u            /* "SLP4": F4's settings record (the global tempo, swing, arp, MIDI channel, scale
-                                          * and root, the sequencer's pattern, the clock's sync); SLP3, SLP2 and TPL1 are
-                                          * read and kept */
+#define SET_MAGIC 0x35504C53u            /* "SLP5": the library's settings record (SLP4's, with set.preset 0..127 the
+                                          * library's: bank * 16 + sound); SLP4, SLP3, SLP2 and TPL1 are read and kept,
+                                          * their factory preset numbers mapped to the library's (LIB_OLD) */
+#define SET_MAGIC4 0x34504C53u           /* "SLP4": F4's (the same fields: set.preset the old factory numbers) */
 #define SET_MAGIC3 0x33504C53u           /* "SLP3": part 2's (36 bytes: up to the pattern) */
 #define SET_MAGIC2 0x32504C53u           /* "SLP2": F4 part 1's (16 bytes: up to midi_ch) */
 typedef struct {
     uint32_t magic;
     int8_t octave;                       /* -2 .. +2: the keys' (the preset has an octave of its own) */
-    uint8_t preset;                      /* 0 .. NPRE-1 */
+    uint8_t preset;                      /* 0 .. NPRE-1 the library's (bank * 16 + sound), USER_BASE + u user slot u */
     uint8_t ble_off;                     /* Bluetooth switched off (REC held); 0, the default: on */
     uint8_t palette;                     /* the displays' colors: one of the Lab's five (ui.c PAL_NAME) */
     uint8_t bpm;                         /* the global settings, as the engine's parameters keep them (GLOBALS): */
@@ -107,11 +108,18 @@ static union {
     int16_t d[2][SPLFM_DELAY_LEN(SR)];
 } dly PLAT_POOL;
 static int16_t rvb[SPLFM_REVERB_LEN(SR)] PLAT_POOL;   /* the reverb's lines (34 KB) */
-/* the presets: the website's ten, then the device's templates (Init Poly, Init Unison, Init Eco) */
-#define NPRE (SPLFM_NPRESETS + SPLFM_NTEMPLATES)
-static const splfm_patch_t *preset_at(uint32_t i)
+/* the factory presets: the library (library_data.h, from app/library), 8 banks of 16: set.preset 0..127 is bank
+ * set.preset / 16 (B1..B8), sound set.preset % 16. Each sound: the core's defaults and its own values */
+#include "library_data.h"
+#define NPRE LIB_N
+static void lib_decode(uint32_t i, float *v)
 {
-    return i < SPLFM_NPRESETS ? &SPLFM_PRESETS[i] : &SPLFM_TEMPLATES[i < NPRE ? i - SPLFM_NPRESETS : 0u];
+    const lib_sound_t *s = &LIB[i < LIB_N ? i : 0u];
+    uint32_t k;
+    for (k = 0; k < SPLFM_NPARAM; k++)
+        v[k] = SPLFM_PARAMS[k].def;
+    for (k = 0; k < s->n; k++)
+        v[LIB_ID[s->at + k]] = LIB_V[s->at + k];
 }
 /* the user slots (bank.c): set.preset USER_BASE + u is user slot u (0..127: bank u / 16, slot u % 16) */
 #define PV2_NAME 16u                     /* a patch's name: 15 characters and its NUL ("": an empty slot) */
@@ -129,17 +137,17 @@ typedef struct {
     uint8_t b[SQB_LEN];
 } sqb_t;
 static sqb_t user_sq;                    /* the pattern block of the user patch last read (preset_select, SysEx) */
-/* the user patch in use, as values: the main loop decodes it into the next of four buffers and then posts
- * SEV_PRESET with that buffer's number, so the render never reads one being written */
+/* the sound in use (a library sound or a user patch), as values: the main loop decodes it into the next of four
+ * buffers and then posts SEV_PRESET with that buffer's number, so the render never reads one being written */
 static float user_v[4][SPLFM_NPARAM];
 static uint32_t user_cur;
 static int user_used(uint32_t u);
 static int user_load(uint32_t u, float *v, sqb_t *sq);
 static void banks_init(void);
-static const char *preset_name(uint32_t i) { return i >= USER_BASE ? user_name[(i - USER_BASE) % NUSER] : preset_at(i)->name; }
+static const char *preset_name(uint32_t i) { return i >= USER_BASE ? user_name[(i - USER_BASE) % NUSER] : LIB[i % LIB_N].name; }
 static char edit_name[PV2_NAME];         /* the name of a sound the computer sent to play (SysEx PUT EDIT): "" none */
 static const char *edit_name_now(void) { return edit_name[0] ? edit_name : preset_name(set.preset); }
-static const float *preset_v(uint32_t i) { return i >= USER_BASE ? user_v[user_cur] : preset_at(i)->v; }
+static const float *preset_v(uint32_t i) { (void)i; return user_v[user_cur]; }   /* (the sound in use, decoded) */
 static splfm_t syn;                      /* the audio interrupt's alone, but at boot */
 
 /* the main loop's notes and preset changes reach the engine through a queue, played at the next block's start (MIDI
@@ -241,9 +249,9 @@ static void ev_drain(void)                   /* audio interrupt: the main loop's
         case SEV_OFF: splfm_key(&syn, (int32_t)a, 0, 0); break;
         case SEV_ALL: splfm_all_off(&syn); break;
         case SEV_PRESET:
-            if (a < NPRE || a >= USER_BASE) {   /* (a user slot's: in buffer b) */
+            if (a < NPRE || a >= USER_BASE) {   /* (its values: in buffer b) */
                 uint32_t g;
-                splfm_patch(&syn, a < NPRE ? preset_at(a)->v : user_v[b & 3u]);
+                splfm_patch(&syn, user_v[b & 3u]);
                 for (g = 0; g < NGLOB; g++)  /* (the global settings stay) */
                     splfm_set(&syn, GLOBALS[g], global_get(GLOBALS[g]));
             }
@@ -515,8 +523,10 @@ static void settings_defaults(void)
 
 static void settings_load(void)          /* the saved settings, or the defaults when there are none or they are wrong */
 {
-    int got = plat_store_load(OBJ_SETTINGS, &set, sizeof set);
-    if (got == 8 && set.magic == 0x54504C31u) {   /* F3's record ("TPL1": 8 bytes): kept, the new settings their defaults */
+    int got = plat_store_load(OBJ_SETTINGS, &set, sizeof set), renum = got > 0 && set.magic != SET_MAGIC;
+    if (got == (int)sizeof set && set.magic == SET_MAGIC4) {   /* F4's: the same, its preset an old factory number */
+        set.magic = SET_MAGIC;
+    } else if (got == 8 && set.magic == 0x54504C31u) {   /* F3's record ("TPL1": 8 bytes): kept, the new settings their defaults */
         settings_t old = set;
         settings_defaults();
         set.octave = old.octave, set.preset = old.preset, set.ble_off = old.ble_off, set.palette = old.palette;
@@ -545,10 +555,14 @@ static void settings_load(void)          /* the saved settings, or the defaults 
         || set.palette >= 5u || set.bpm < 40u || set.bpm > 240u || set.swing > 50u || set.arp_mode > 3u
         || set.arp_rate > 5u || set.arp_oct < 1u || set.arp_oct > 4u || set.arp_gate < 5u || set.arp_gate > 100u
         || set.midi_ch > 16u || set.scale > 5u || set.root > 11u || set.sync > 2u)
-        settings_defaults();
+        settings_defaults(), renum = 0;
+    if (renum && set.preset < USER_BASE)     /* a record from before the library: its factory preset, the library's */
+        set.preset = set.preset < LIB_NOLD ? LIB_OLD[set.preset] : 0u;
     if (set.preset >= USER_BASE && !(user_used(set.preset - USER_BASE) &&   /* a user slot: kept if it holds one */
                                      user_load(set.preset - USER_BASE, user_v[user_cur], 0)))
         set.preset = 0;
+    if (set.preset < USER_BASE)          /* a library sound: decoded (the render plays user_v[user_cur]) */
+        lib_decode(set.preset, user_v[user_cur]);
 }
 
 void app_init(void)                      /* the engine, then the saved settings and their preset */
@@ -758,19 +772,42 @@ static void dsp_update(void)
 #include "ui.c"
 
 /* ------------------------------------------------------------ presets --- */
-/* the presets as PRESET steps through them: the factory's, then the user slots that hold a patch, round */
+/* the banks: 0..7 the library's (B1..B8), 8..15 the user's (U1..U8); a preset's bank, and a bank's sounds */
+#define NBANKS_ALL (LIB_BANKS + NBANKS)
+static uint32_t bank_of(uint32_t p) { return p >= USER_BASE ? LIB_BANKS + (p - USER_BASE) / BANK_SLOTS : p / 16u; }
+static uint32_t bank_sounds(uint32_t b, uint32_t *out)   /* its presets, in order (a user bank: the filled slots) */
+{
+    uint32_t n = 0, i;
+    for (i = 0; i < 16u; i++)
+        if (b < LIB_BANKS)
+            out[n++] = b * 16u + i;
+        else if (user_used((b - LIB_BANKS) * BANK_SLOTS + i))
+            out[n++] = USER_BASE + (b - LIB_BANKS) * BANK_SLOTS + i;
+    return n;
+}
+/* PRESET: the next / previous sound in the bank of the one in use, round (BANKS chooses the bank) */
 static uint32_t preset_step(uint32_t from, int32_t e)
 {
-    uint32_t order[NPRE + NUSER], n = 0, i, at = 0;
-    for (i = 0; i < NPRE; i++)
-        order[n++] = i;
-    for (i = 0; i < NUSER; i++)
-        if (user_used(i))
-            order[n++] = USER_BASE + i;
+    uint32_t order[16], n = bank_sounds(bank_of(from), order), i, at = 0;
+    if (!n)
+        return from;
     for (i = 0; i < n; i++)
         if (order[i] == from)
             at = i;
     return order[(uint32_t)(((int32_t)at + e % (int32_t)n + (int32_t)n) % (int32_t)n)];
+}
+/* BANKS: the next / previous bank that has sounds (the user banks with none are passed over), from the one in use;
+ * the bank's first sound plays */
+static uint32_t bank_step(uint32_t from, int32_t e)
+{
+    uint32_t b = bank_of(from), order[16], k, d = e < 0 ? NBANKS_ALL - 1u : 1u, steps = (uint32_t)(e < 0 ? -e : e);
+    while (steps--)
+        for (k = 0; k < NBANKS_ALL; k++) {
+            b = (b + d) % NBANKS_ALL;
+            if (bank_sounds(b, order))
+                break;
+        }
+    return bank_sounds(b, order) ? order[0] : from;
 }
 /* the pattern block (sqb_t): SAVE takes one while the pattern plays or the arp is on, so a SEQ/ARP sound keeps its
  * pattern, tempo and arp; loading one puts them back (the engine, the settings: SAVE lit, the pages). Its scale and
@@ -821,20 +858,23 @@ static void sq_apply(const sqb_t *q)
 static void preset_select(uint32_t i)    /* a preset (a user slot: read from the flash), to the engine and the pages */
 {
     char name[24];
-    uint32_t buf = 0;
+    uint32_t buf, next = (user_cur + 1u) & 3u;
     if (i >= USER_BASE) {
-        uint32_t next = (user_cur + 1u) & 3u;
         if (!user_load(i - USER_BASE, user_v[next], &user_sq)) {
             app_say("PRESET", "EMPTY");
             return;
         }
-        user_cur = buf = next;
+    } else {                             /* a library sound: decoded, with its pattern block if it has one (bank 5) */
+        uint32_t k;
+        lib_decode(i, user_v[next]);
+        for (k = 0; k < SQB_LEN; k++)
+            user_sq.b[k] = LIB[i % LIB_N].seq >= 0 ? LIB_SEQ[LIB[i % LIB_N].seq][k] : 0u;
     }
+    user_cur = buf = next;
     set.preset = (uint8_t)i;
     set_dirty = 1;
     edit_name[0] = 0;
-    if (i >= USER_BASE)                  /* its pattern, tempo and arp, if it carries them */
-        sq_apply(&user_sq);
+    sq_apply(&user_sq);                  /* its pattern, tempo and arp, if it carries them */
     ev_post(SEV_PRESET, i, buf);
     upper(preset_name(i), name);
     patch_from_preset();
@@ -1032,7 +1072,9 @@ static void input(void)
         } else if (k == EN_PRESET && ui.save_mode) {   /* the save screen: the slot, all 128 */
             ui.save_slot = (uint32_t)(((int32_t)ui.save_slot + e % (int32_t)NUSER + (int32_t)NUSER) % (int32_t)NUSER);
             save_say();
-        } else if (k == EN_PRESET) {         /* the next / previous preset (factory, then the user's), round */
+        } else if (k == EN_PRESET && pg.page == PG_BANKS) {   /* BANKS: the bank (its first sound plays) */
+            preset_select(bank_step(set.preset, e));
+        } else if (k == EN_PRESET) {         /* the next / previous sound in the bank, round */
             preset_select(preset_step(set.preset, e));
         } else if (!ui_encoder(k, e)) {
             int_text(ui.turns[k], t);
@@ -1191,6 +1233,31 @@ int app_host_cmd(const char *cmd, const char *a, const char *b, const char *c, c
     static uint8_t o[PLAT_STORE_MAX];
     uint32_t bk, i, k, n = 0;
     (void)b, (void)c, (void)d;
+    if (!strcmp(cmd, "settings_slp4")) {   /* settings_slp4 P: F4's record (SLP4) saved with factory preset P (the old
+                                          * numbers), then read again as at boot: the library's number for it */
+        set.magic = SET_MAGIC4;
+        set.preset = (uint8_t)atoi(a);
+        plat_store_save(OBJ_SETTINGS, &set, sizeof set);
+        settings_load();
+        return 1;
+    }
+    if (!strcmp(cmd, "core_preset")) {   /* core_preset N: the core's preset N (splfm_presets.c, the Lab's ten as F2 had
+                                          * them) played as the sound in use: the UI tests' fixed starting point */
+        uint32_t n = (uint32_t)atoi(a) % SPLFM_NPRESETS, next = (user_cur + 1u) & 3u, k;
+        for (k = 0; k < SPLFM_NPARAM; k++)
+            user_v[next][k] = SPLFM_PRESETS[n].v[k];
+        user_cur = next;
+        ev_post(SEV_PRESET, set.preset, next);
+        patch_from_preset();
+        ui.redraw = 1;
+        return 1;
+    }
+    if (!strcmp(cmd, "select")) {        /* select P: preset P (0..127 the library's, 128 + u user slot u) */
+        uint32_t p = (uint32_t)atoi(a);
+        if (p < NPRE || (p >= USER_BASE && p < USER_BASE + NUSER))
+            preset_select(p);
+        return 1;
+    }
     if (strcmp(cmd, "bank_spb2"))
         return 0;
     bk = (uint32_t)(a[0] - '1');
