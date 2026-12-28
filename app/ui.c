@@ -492,12 +492,15 @@ static void preset_num(char *t)          /* "09" (a factory preset), "U1-03" (a 
     t[1] = (char)('0' + (set.preset + 1u) % 10u);
     t[2] = 0;
 }
-static void preset_tag(char *t)          /* "09 REESE GROWL", "U1-03 REESE GROWL 2" */
+static void preset_tag(char *t)          /* "09 REESE GROWL", "U1-03 REESE GROWL 2"; a sound the Lab sent: "LAB ACID SEQ" */
 {
     char name[24];
-    preset_num(t);
+    if (edit_name[0])
+        t[0] = 0, text_cat(t, "LAB");
+    else
+        preset_num(t);
     text_cat(t, " ");
-    upper(preset_name(set.preset), name);
+    upper(edit_name_now(), name);
     text_cat(t, name);
 }
 
@@ -1382,7 +1385,7 @@ static void draw_play_name(void)
     char t[40], v[8];
     int32_t note = sounding;
     cv_begin(240, 52, C_BG);
-    upper(preset_name(set.preset), t);
+    upper(edit_name_now(), t);           /* (a sound the Lab sent: its name) */
     cv_text(8, 0, &FONT_L, t, C_TXT);
     t[0] = 0;
     text_cat(t, "NOTE ");

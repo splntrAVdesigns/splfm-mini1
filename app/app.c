@@ -137,6 +137,8 @@ static int user_used(uint32_t u);
 static int user_load(uint32_t u, float *v, sqb_t *sq);
 static void banks_init(void);
 static const char *preset_name(uint32_t i) { return i >= USER_BASE ? user_name[(i - USER_BASE) % NUSER] : preset_at(i)->name; }
+static char edit_name[PV2_NAME];         /* the name of a sound the computer sent to play (SysEx PUT EDIT): "" none */
+static const char *edit_name_now(void) { return edit_name[0] ? edit_name : preset_name(set.preset); }
 static const float *preset_v(uint32_t i) { return i >= USER_BASE ? user_v[user_cur] : preset_at(i)->v; }
 static splfm_t syn;                      /* the audio interrupt's alone, but at boot */
 
@@ -603,7 +605,7 @@ static void speak(void)
         text_cat(t, APP_NAME ". OCTAVE ");
         text_cat(t, o);
         text_cat(t, ". PRESET ");
-        upper(preset_name(set.preset), o2);
+        upper(edit_name_now(), o2);        /* (a sound the Lab sent: its name) */
         text_cat(t, o2);
         if (midi_count) {                    /* the last MIDI message in, as the screen shows it */
             static const char *const PORT[NPORTS] = {"USB", "BLE", "TRS"};
@@ -703,8 +705,6 @@ static void dsp_update(void)
 #include "ui.c"
 
 /* ------------------------------------------------------------ presets --- */
-static char edit_name[PV2_NAME];         /* the name of a sound the computer sent to play (SysEx PUT EDIT): "" none */
-static const char *edit_name_now(void) { return edit_name[0] ? edit_name : preset_name(set.preset); }
 /* the presets as PRESET steps through them: the factory's, then the user slots that hold a patch, round */
 static uint32_t preset_step(uint32_t from, int32_t e)
 {
