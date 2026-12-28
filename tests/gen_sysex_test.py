@@ -52,10 +52,14 @@ def name15(s):
     return b + [0] * (15 - len(b))
 
 
-def patch(slot, name, qs):
+def patch(slot, name, qs, blk=None):
     out = b14(slot) + name15(name) + b14(len(qs))
     for q in qs:
         out += [q & 0x7F, (q >> 7) & 0x7F, (q >> 14) & 0x03]
+    if blk:  # a pattern block (sqb_t): 0x01, each byte as two 7-bit bytes
+        out += [1]
+        for b in blk:
+            out += [b & 0x7F, (b >> 7) & 1]
     return out
 
 
@@ -138,6 +142,50 @@ w("sysex " + hexs(frame(0x13, b14(0))))
 w("expect_sysex " + hexs(frame(0x7E, [0x13, 0])))
 w("wait 30")
 w("expect preset 0")
+w("sysex_out")
+# a SEQ/ARP sound (F3 part 3): its pattern block (the arp on, 140 BPM, 10 % swing, UP-DN 1/16 x2 at 60 %, minor, A)
+notes = [57, -1, 60, 57, 64, -1, 60, 62, 57, -1, 65, 64, 69, -1, 64, 60]
+acc = 0x1111
+blk = [1 | 1 << 1, 16, acc & 0xFF, acc >> 8] + [n & 0xFF for n in notes] + [140, 10, 2 | 3 << 2 | (2 - 1) << 5, 60, 0, 9]
+w("# a SEQ/ARP sound: PUT SLOT U1-05 with its pattern block, back as sent")
+w("sysex " + hexs(frame(0x11, patch(4, "SEQ SOUND", sound, blk))))
+w("expect_sysex " + hexs(frame(0x7E, [0x11, 0])))
+w("sysex " + hexs(frame(0x03, b14(4))))
+w("expect_sysex " + hexs(frame(0x42, patch(4, "SEQ SOUND", sound, blk))))
+w("# SELECT it: its pattern, tempo and arp")
+w("sysex " + hexs(frame(0x14, b14(132))))
+w("expect_sysex " + hexs(frame(0x7E, [0x14, 0])))
+w("wait 30")
+w("expect preset 132")
+w("expect arp 1")
+w("expect bpm10 1400")
+w("expect seq_len 16")
+w("expect seq_note1 57")
+w("expect seq_note2 -1")
+w("expect seq_note13 69")
+w("expect seq_acc5 1")
+w("expect seq_acc6 0")
+w("# GET EDIT: the sound playing, with them (the arp is on)")
+w("sysex " + hexs(frame(0x02, [])))
+w("expect_sysex " + hexs(frame(0x42, patch(0x3FFF, "SEQ SOUND", sound, blk))))
+w("# RENAME keeps the block")
+w("sysex " + hexs(frame(0x12, b14(4) + name15("Seq 1"))))
+w("expect_sysex " + hexs(frame(0x7E, [0x12, 0])))
+w("sysex " + hexs(frame(0x03, b14(4))))
+w("expect_sysex " + hexs(frame(0x42, patch(4, "Seq 1", sound, blk))))
+w("# a sound without one leaves the pattern, tempo and arp as they are")
+w("sysex " + hexs(frame(0x10, patch(0x3FFF, "PLAIN", edit))))
+w("expect_sysex " + hexs(frame(0x7E, [0x10, 0])))
+w("wait 30")
+w("expect arp 1")
+w("expect bpm10 1400")
+w("expect seq_note1 57")
+w("# a block that is not one (its marker 2): refused")
+badblk = patch(6, "X", sound, blk)
+badblk[2 + 15 + 2 + 3 * NP] = 2
+w("sysex " + hexs(frame(0x11, badblk)))
+w("expect_sysex " + hexs(frame(0x7E, [0x11, 1])))
+w("expect user7 0")
 w("sysex_out")
 w("# errors: a bad checksum (1), a slot past 128 (4), a patch of the wrong length (1)")
 bad = frame(0x01, [])

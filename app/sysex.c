@@ -13,7 +13,9 @@
  * s: a slot 0..127 as two 7-bit bytes (lo, hi); 0x7F 0x7F the sound playing ("edit"). p: a preset, set.preset's
  * numbers (0..NPRE-1 the factory's, 128..255 the user's) as lo, hi. A name: 15 bytes of ASCII 0x20..0x7E (0: the end).
  * A patch: s, name, the parameter count (lo, hi), then each parameter's 16 bits as three 7-bit bytes (bits 0-6,
- * 7-13, 14-15): splfm patch v2 (bank.c), its values across each parameter's range by its SPLFM_PARAMS index.
+ * 7-13, 14-15): splfm patch v2 (bank.c), its values across each parameter's range by its SPLFM_PARAMS index; then,
+ * for a SEQ/ARP sound (F3 part 3), its pattern block: 0x01 and the block's 26 bytes (sqb_t, app.c) as two 7-bit bytes
+ * each (bits 0-6, bit 7). Without it, a patch leaves the pattern, tempo and arp as they are.
  * ACK status: 0 done, 1 a bad frame, 2 an empty slot, 3 the flash failed, 4 no such slot or preset, 5 a newer
  * build's bank.
  *
@@ -68,7 +70,7 @@ static void sx_ack(uint32_t cmd, uint32_t status)
     sx_byte(status);
     sx_send();
 }
-static void sx_patch(uint32_t slot, const char *name, const float *v)   /* a PATCH reply */
+static void sx_patch(uint32_t slot, const char *name, const float *v, const sqb_t *sq)   /* a PATCH reply */
 {
     uint32_t i;
     sx_begin(SX_R_PATCH);
@@ -79,13 +81,19 @@ static void sx_patch(uint32_t slot, const char *name, const float *v)   /* a PAT
         uint32_t q = pv2_q(i, v[i]);
         sx_byte(q), sx_byte(q >> 7), sx_byte(q >> 14);
     }
+    if (sq && (sq->b[0] & 1u)) {
+        sx_byte(1);
+        for (i = 0; i < SQB_LEN; i++)
+            sx_byte(sq->b[i]), sx_byte(sq->b[i] >> 7);
+    }
     sx_send();
 }
 
-/* a patch in a frame (from d: s, name, count, the values) into v and name; its slot, or -1 a bad one */
-static int32_t sx_read_patch(const uint8_t *d, uint32_t n, float *v, char *name)
+/* a patch in a frame (from d: s, name, count, the values, maybe a pattern block) into v, name and sq (b[0] bit 0
+ * clear: none); its slot, or -1 a bad one */
+static int32_t sx_read_patch(const uint8_t *d, uint32_t n, float *v, char *name, sqb_t *sq)
 {
-    uint32_t i, slot, np;
+    uint32_t i, slot, np, base;
     if (n < 2u + SX_NAME + 2u)
         return -1;
     slot = d[0] | (uint32_t)d[1] << 7;
@@ -97,8 +105,14 @@ static int32_t sx_read_patch(const uint8_t *d, uint32_t n, float *v, char *name)
     for (; i < SX_NAME; i++)
         name[i] = 0;
     np = d[2 + SX_NAME] | (uint32_t)d[3 + SX_NAME] << 7;
-    if (np < 1u || np > PV2_MAX || n != 4u + SX_NAME + 3u * np)
+    base = 4u + SX_NAME + 3u * np;
+    if (np < 1u || np > 111u || !(n == base || (n == base + 1u + 2u * SQB_LEN && d[base] == 1u)))
         return -1;
+    for (i = 0; i < SQB_LEN; i++)
+        sq->b[i] = n == base ? 0u : (uint8_t)(d[base + 1u + 2u * i] | (d[base + 2u + 2u * i] & 1u) << 7);
+    if (!(sq->b[0] & 1u))
+        for (i = 0; i < SQB_LEN; i++)
+            sq->b[i] = 0;
     for (i = 0; i < SPLFM_NPARAM; i++) {   /* (parameters past the count: their defaults; past ours: not read) */
         const uint8_t *q = d + 4 + SX_NAME + 3u * i;
         v[i] = i < np ? pv2_v(i, (uint16_t)(q[0] | q[1] << 7 | (q[2] & 3u) << 14)) : SPLFM_PARAMS[i].def;
@@ -115,12 +129,14 @@ static void edit_values(float *v)
         v[i] = is_global(i) ? SPLFM_PARAMS[i].def : pg.p[i];
 }
 
-/* a sound to play now, as an edit of the preset in use (PUT EDIT): to the engine through a buffer, to the pages */
-static void edit_play(const float *v, const char *name)
+/* a sound to play now, as an edit of the preset in use (PUT EDIT): to the engine through a buffer, to the pages;
+ * its pattern block, if it has one, puts its pattern, tempo and arp back */
+static void edit_play(const float *v, const char *name, const sqb_t *sq)
 {
     uint32_t next = (user_cur + 1u) & 3u, i;
     for (i = 0; i < SPLFM_NPARAM; i++)
         user_v[next][i] = v[i];
+    sq_apply(sq);
     ev_post(SEV_PATCH, 0, next);
     for (i = 0; i < SPLFM_NPARAM; i++)
         pg.p[i] = is_global(i) ? global_get(i) : v[i];
@@ -170,18 +186,20 @@ int app_sysex(const uint8_t *p, uint32_t n)   /* main loop: a frame from USB (be
     }
     case SX_GET_EDIT: {
         float v[SPLFM_NPARAM];
+        sqb_t sq;
         edit_values(v);
-        sx_patch(SX_EDIT, edit_name_now(), v);
+        sq_capture(&sq);                 /* (a pattern playing or the arp on: with them) */
+        sx_patch(SX_EDIT, edit_name_now(), v, &sq);
         return 1;
     }
     case SX_GET_SLOT: {
         float v[SPLFM_NPARAM];
         if (n != 2u || slot >= NUSER)
             sx_ack(cmd, n != 2u ? SX_BAD : SX_RANGE);
-        else if (!user_load(slot, v))
+        else if (!user_load(slot, v, &user_sq))
             sx_ack(cmd, SX_EMPTY);
         else
-            sx_patch(slot, user_name[slot], v);
+            sx_patch(slot, user_name[slot], v, &user_sq);
         return 1;
     }
     case SX_GET_NAMES:
@@ -199,13 +217,14 @@ int app_sysex(const uint8_t *p, uint32_t n)   /* main loop: a frame from USB (be
     case SX_PUT_SLOT: {
         float v[SPLFM_NPARAM];
         char name[PV2_NAME];
-        int32_t s = sx_read_patch(d, n, v, name);
+        sqb_t sq;
+        int32_t s = sx_read_patch(d, n, v, name, &sq);
         if (s < 0) {
             sx_ack(cmd, SX_BAD);
             return 1;
         }
         if (cmd == SX_PUT_EDIT) {
-            edit_play(v, name[0] ? name : preset_name(set.preset));
+            edit_play(v, name[0] ? name : preset_name(set.preset), &sq);
             app_say("FROM THE LAB", "");
             sx_ack(cmd, SX_OK);
             return 1;
@@ -217,7 +236,7 @@ int app_sysex(const uint8_t *p, uint32_t n)   /* main loop: a frame from USB (be
         if (!name[0])
             name[0] = 'U', name[1] = 0;
         {
-            int r = user_save((uint32_t)s, name, v);
+            int r = user_save((uint32_t)s, name, v, &sq);
             sx_ack(cmd, r == 0 ? SX_OK : r == -1 ? SX_NEWER : SX_FLASH);
             if (r == 0 && set.preset == USER_BASE + (uint32_t)s)   /* the slot playing: it plays the new patch */
                 preset_select(set.preset);
@@ -235,12 +254,12 @@ int app_sysex(const uint8_t *p, uint32_t n)   /* main loop: a frame from USB (be
         for (i = 0; i < SX_NAME; i++)
             name[i] = d[2 + i] >= 0x20u && d[2 + i] < 0x7Fu ? (char)d[2 + i] : 0;
         name[SX_NAME] = 0;
-        if (!name[0] || !user_load(slot, v)) {
+        if (!name[0] || !user_load(slot, v, &user_sq)) {
             sx_ack(cmd, !name[0] ? SX_BAD : SX_EMPTY);
             return 1;
         }
         {
-            int r = user_save(slot, name, v);
+            int r = user_save(slot, name, v, &user_sq);   /* (its pattern block kept) */
             sx_ack(cmd, r == 0 ? SX_OK : r == -1 ? SX_NEWER : SX_FLASH);
         }
         ui.redraw = 1;

@@ -29,7 +29,7 @@ All bytes between `F0` and `F7` are 7-bit. A frame is at most 640 bytes, and the
 ## The patch: splfm patch v2
 
 ```
-slot (2)  name (15)  count (2)  value × count (3 each)
+slot (2)  name (15)  count (2)  value × count (3 each)  [01  block (26 × 2)]
 ```
 
 - **Count:** how many parameters follow (95 in this build).
@@ -43,10 +43,33 @@ slot (2)  name (15)  count (2)  value × count (3 each)
   read and sent back unchanged keeps the same 16 bits.
 - **Table:** `tools/params_json.c` prints the parameter table (ids, ranges, defaults) as JSON.
 - **Global settings:** tempo, swing, the arp's settings, the MIDI channel, the scale, the root and the clock are the
-  FM-1's settings, not the sound's. A patch carries them at their defaults, and loading a patch doesn't change them.
+  FM-1's settings, not the sound's. A patch carries them at their defaults, and loading a patch doesn't change them,
+  unless it has a pattern block.
+
+### The pattern block (SEQ/ARP sounds)
+
+A patch may end with `01` and a pattern block: 26 bytes, each sent as two bytes (bits 0–6, then bit 7). The FM-1
+adds one when the sound was saved, or is asked for, while the pattern was playing or the arp was on. Loading a patch
+with a block puts all of it back; a patch without one leaves the pattern, tempo and arp as they are.
+
+| Byte | What |
+|---|---|
+| 0 | bit 0: 1 (a block); bits 1–2: the arp, 0 off, 1 on, 2 latch |
+| 1 | the pattern's length, 1–16 |
+| 2–3 | its accents, bit *i* step *i* (low byte first) |
+| 4–19 | each step's note, MIDI 0–127, or −1 (0xFF) a rest |
+| 20 | BPM, 40–240 |
+| 21 | swing, 0–50 (%) |
+| 22 | arp mode (bits 0–1: UP, DOWN, UP-DN, RAND), rate (bits 2–4: 1/4, 1/8, 1/8T, 1/16, 1/16T, 1/32), octaves − 1 (bits 5–6) |
+| 23 | arp gate, 5–100 (%) |
+| 24 | scale, 0–5 (MIN, PENT, MAJ, DOR, PHR, CHROM) |
+| 25 | root, 0–11 (C … B) |
+
+The user banks keep the same 26 bytes with each slot (bank format `SPB3`; banks saved as `SPB2` before it load
+without blocks).
 
 The FM-1 keeps its user banks in the same format, as does the Lab's share link (`?patch=2.…`, the same bytes as
-base64url).
+base64url, a block appended as `01` and its 26 bytes as they are).
 
 ## Commands to the FM-1
 
