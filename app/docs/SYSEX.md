@@ -29,7 +29,7 @@ All bytes between `F0` and `F7` are 7-bit. A frame is at most 640 bytes, and the
 ## The patch: splfm patch v2
 
 ```
-slot (2)  name (15)  count (2)  value × count (3 each)
+slot (2)  name (15)  count (2)  value × count (3 each)  [01  block (26 × 2)]
 ```
 
 - **Count:** how many parameters follow (95 in this build).
@@ -43,10 +43,36 @@ slot (2)  name (15)  count (2)  value × count (3 each)
   read and sent back unchanged keeps the same 16 bits.
 - **Table:** `tools/params_json.c` prints the parameter table (ids, ranges, defaults) as JSON.
 - **Global settings:** tempo, swing, the arp's settings, the MIDI channel, the scale, the root and the clock are the
-  FM-1's settings, not the sound's. A patch carries them at their defaults, and loading a patch doesn't change them.
+  FM-1's settings, not the sound's. A patch carries them at their defaults, and loading a patch doesn't change them,
+  unless it has a pattern block.
+
+### The pattern block (SEQ/ARP sounds)
+
+A patch may end with `01` and a pattern block: 26 bytes, each sent as two bytes (bits 0–6, then bit 7). The FM-1
+adds one when the sound was saved, or is asked for, while the pattern was playing or the arp was on. Loading a patch
+with a block puts all of it back; a patch without one leaves the pattern, tempo and arp as they are.
+
+| Byte | What |
+|---|---|
+| 0 | bit 0: 1 (a block); bits 1–2: the arp, 0 off, 1 on, 2 latch |
+| 1 | the pattern's length, 1–16 |
+| 2–3 | its accents, bit *i* step *i* (low byte first) |
+| 4–19 | each step's note, MIDI 0–127, or −1 (0xFF) a rest |
+| 20 | BPM, 40–240 |
+| 21 | swing, 0–50 (%) |
+| 22 | arp mode (bits 0–1: UP, DOWN, UP-DN, RAND), rate (bits 2–4: 1/4, 1/8, 1/8T, 1/16, 1/16T, 1/32), octaves − 1 (bits 5–6) |
+| 23 | arp gate, 5–100 (%) |
+| 24 | the key the pattern is in: scale, 0–5 (MIN, PENT, MAJ, DOR, PHR, CHROM) |
+| 25 | and root, 0–11 (C … B) |
+
+Bytes 24–25 are the key the pattern is in, for the Lab, which lays the pattern on its pads by them. The FM-1 writes
+its own scale and root there, and loading a block doesn't change its scale lock.
+
+The user banks keep the same 26 bytes with each slot (bank format `SPB3`; banks saved as `SPB2` before it load
+without blocks).
 
 The FM-1 keeps its user banks in the same format, as does the Lab's share link (`?patch=2.…`, the same bytes as
-base64url).
+base64url, a block appended as `01` and its 26 bytes as they are).
 
 ## Commands to the FM-1
 
@@ -61,6 +87,7 @@ base64url).
 | `12` | RENAME | slot, name | ACK |
 | `13` | CLEAR | slot | ACK. The slot is empty (if it was playing, the FM-1 goes to the first factory preset). |
 | `14` | SELECT | preset | ACK. The FM-1 plays that preset or user slot. |
+| `15` | OCTAVE | o (the octave + 2: 0..4) | ACK (4: out of range). The keys' octave, from the Lab's OCT; the FM-1 says OCTAVE back. |
 
 ## Replies from the FM-1
 
@@ -68,6 +95,9 @@ base64url).
 |---|---|---|
 | `41` | HELLO | protocol (2), parameter count, user slots (128), the preset in use, the version (ASCII, to the end) |
 | `42` | PATCH | a patch |
+| `43` | CHANGED | the preset in use (2 bytes): unasked, once a HELLO has come, when the sound playing changed on the FM-1 itself (a preset, a knob, the pattern or the arp) and then held still for 200 ms. The Lab follows with GET EDIT. Changes a frame made (PUT EDIT, SELECT, …) send none. |
+| `45` | PLAYING | on (1 playing, 0 stopped), step (0..15 the step it plays, 127 none): unasked, once a HELLO has come, when the sequencer starts, stops or steps. The Lab shows the FM-1's playhead from it. |
+| `46` | OCTAVE | o (the keys' octave + 2: 0..4 for -2..+2): unasked, once a HELLO has come (and again at each HELLO) and whenever the octave changes. The Lab shows it as OCT o + 1 (OCT 3 = octave 0, the keys from F3). |
 | `44` | NAMES | bank, then 16 names |
 | `7E` | ACK | the command, a status |
 
@@ -88,3 +118,13 @@ base64url).
 - **Saving keeps the sound going.** The flash is erased in short windows with the audio playing between them, so a
   save (from the FM-1 or over SysEx) doesn't stop the sound.
 - **A bank as a file** is its 16 patches as PUT SLOT frames in a `.syx` file. Any SysEx tool can send it back.
+
+## Linked: the FM-1's notes
+
+Once a HELLO has come, the FM-1 sends the notes its arp and its sequencer play as MIDI notes on USB (its MIDI
+channel; the arp's at velocity 100, the sequencer's 127 accented and 92 not), as it always sends its keys' notes. With
+the arp on, the keys' own notes are not sent: the arp's are, so a listener hears the arp once. The Lab plays them: one
+player (the FM-1's), heard on both.
+
+Notes that come in over MIDI (the Lab's keys while linked, a DAW's) light the FM-1's keys they fall on, as its own
+keys, its arp and its sequencer do.

@@ -120,14 +120,25 @@ static const splfm_patch_t *preset_at(uint32_t i)
 #define NUSER (BANK_SLOTS * NBANKS)
 #define USER_BASE 128u
 static char user_name[NUSER][PV2_NAME];  /* each slot's name ("": empty) */
+/* the pattern block (SQB_LEN bytes; the same in SysEx and the Lab's links): [0] bit 0 present, bits 1-2 the arp
+ * (0 off, 1 on, 2 latch); [1] the pattern's length 1..16; [2..3] its accents (bit i: step i), lo, hi; [4..19] each
+ * step's note (-1: a rest); [20] BPM 40..240; [21] swing 0..50 (%); [22] arp mode (bits 0-1), rate (2-4), octaves - 1
+ * (5-6); [23] arp gate 5..100 (%); [24] scale 0..5, [25] root 0..11: the key the pattern is in (not applied) */
+#define SQB_LEN 26u
+typedef struct {
+    uint8_t b[SQB_LEN];
+} sqb_t;
+static sqb_t user_sq;                    /* the pattern block of the user patch last read (preset_select, SysEx) */
 /* the user patch in use, as values: the main loop decodes it into the next of four buffers and then posts
  * SEV_PRESET with that buffer's number, so the render never reads one being written */
 static float user_v[4][SPLFM_NPARAM];
 static uint32_t user_cur;
 static int user_used(uint32_t u);
-static int user_load(uint32_t u, float *v);
+static int user_load(uint32_t u, float *v, sqb_t *sq);
 static void banks_init(void);
 static const char *preset_name(uint32_t i) { return i >= USER_BASE ? user_name[(i - USER_BASE) % NUSER] : preset_at(i)->name; }
+static char edit_name[PV2_NAME];         /* the name of a sound the computer sent to play (SysEx PUT EDIT): "" none */
+static const char *edit_name_now(void) { return edit_name[0] ? edit_name : preset_name(set.preset); }
 static const float *preset_v(uint32_t i) { return i >= USER_BASE ? user_v[user_cur] : preset_at(i)->v; }
 static splfm_t syn;                      /* the audio interrupt's alone, but at boot */
 
@@ -168,6 +179,7 @@ static uint32_t ck_r24;                  /* IN: the last render's start, on plat
 static uint32_t ck_last_i, ck_quiet;     /* IN: the last tick's frame (whole), frames since it; */
 static float ck_last_f, ck_len;          /*     its fraction; a tick's length, smoothed (0: not yet) */
 static int ck_ext;                       /* IN: following */
+static volatile uint32_t midi_held[4];   /* the notes MIDI holds down (bit n: note n): they light their keys too */
 static volatile uint32_t ck_transport;   /* IN: Start / Stop counted (the UI's PLAY follows) */
 static volatile uint32_t ck_next_i;      /* OUT: the next tick's frame, whole and fraction */
 static volatile float ck_next_f;
@@ -203,14 +215,19 @@ static void midi_in(uint32_t n)              /* audio interrupt: the packets tha
             midi_last_port = (uint32_t)port;
             midi_count++;
         }
-        if ((st & 0xF0u) == 0x90u && d2)     /* (through the player: the arp plays MIDI's notes too) */
+        if ((st & 0xF0u) == 0x90u && d2) {   /* (through the player: the arp plays MIDI's notes too) */
             splfm_key(&syn, (int32_t)d1, (float)d2 / 127.0f, 1);
-        else if ((st & 0xF0u) == 0x80u || (st & 0xF0u) == 0x90u)
+            midi_held[d1 >> 5 & 3u] |= 1u << (d1 & 31u);
+        } else if ((st & 0xF0u) == 0x80u || (st & 0xF0u) == 0x90u) {
             splfm_key(&syn, (int32_t)d1, 0, 0);
+            midi_held[d1 >> 5 & 3u] &= ~(1u << (d1 & 31u));
+        }
         else if ((st & 0xF0u) == 0xE0u)      /* pitch bend: +-2 semitones */
             splfm_bend(&syn, (float)((int32_t)(d1 | (d2 & 0x7Fu) << 7) - 8192) * (2.0f / 8192.0f));
-        else if ((st & 0xF0u) == 0xB0u && (d1 == 120u || d1 == 123u))   /* all sound / all notes off */
+        else if ((st & 0xF0u) == 0xB0u && (d1 == 120u || d1 == 123u)) {   /* all sound / all notes off */
             splfm_all_off(&syn);
+            midi_held[0] = midi_held[1] = midi_held[2] = midi_held[3] = 0;
+        }
     }
 }
 
@@ -365,6 +382,52 @@ void app_tick(void)                      /* 1 kHz: OUT's messages to Bluetooth (
         plat_midi_send(0xFC0Fu, TO_BLE);
 }
 
+static uint32_t midi_out_ch(void) { return set.midi_ch ? set.midi_ch - 1u : 0u; }   /* (OMNI sends on 1) */
+
+/* Linked to the Lab (a HELLO came, sysex.c), the arp's and the sequencer's notes go to USB too, as the keys' do, so
+ * the Lab plays what the FM-1 plays: one player (the FM-1's), heard on both. Read from the engine after each block
+ * of the render: a new arp note (its count moved), a sequencer note started or ended. An 8th of a block late at most
+ * (the render's 2.9 ms blocks; out at the next 2 kHz poll). Room kept for the note-offs owed. The render */
+static uint8_t sx_linked;                /* a HELLO has come: the FM-1 says CHANGED and PLAYING, sends its notes */
+static int32_t go_arp = -1, go_seq = -1; /* the arp's and the sequencer's notes sent and not yet ended (-1: none) */
+static uint32_t go_count;                /* the arp's count when its note was sent */
+static void go_send(int32_t note, uint32_t vel)   /* vel 0: the note's off */
+{
+    uint32_t ch = midi_out_ch();
+    if (vel && plat_midi_out_room(TO_USB) < 3u)
+        return;
+    plat_midi_send(vel ? 0x09u | (0x90u | ch) << 8 | (uint32_t)note << 16 | vel << 24 :
+                         0x08u | (0x80u | ch) << 8 | (uint32_t)note << 16, TO_USB);
+}
+static void gen_out(void)
+{
+    int32_t a = syn.pl.cur, q = syn.sq.cur;
+    if (!sx_linked) {                    /* (unlinked: what was sent, ended) */
+        if (go_arp >= 0)
+            go_send(go_arp, 0), go_arp = -1;
+        if (go_seq >= 0)
+            go_send(go_seq, 0), go_seq = -1;
+        go_count = syn.pl.count;
+        return;
+    }
+    if (syn.pl.count != go_count || a != go_arp) {
+        if (go_arp >= 0 && (a != go_arp || syn.pl.count != go_count))
+            go_send(go_arp, 0), go_arp = -1;
+        if (a >= 0 && syn.pl.count != go_count)
+            go_send(a, 100u), go_arp = a;
+        go_count = syn.pl.count;
+    }
+    if (q != go_seq) {
+        if (go_seq >= 0)
+            go_send(go_seq, 0);
+        if (q >= 0) {
+            int32_t i = syn.sq.shown;
+            go_send(q, i >= 0 && (syn.sq.acc >> i & 1u) ? 127u : 92u);
+        }
+        go_seq = q;
+    }
+}
+
 void app_render(int32_t *lr, uint32_t n, uint32_t master_q12)
 {
     float l[SPLFM_BLOCK], r[SPLFM_BLOCK];
@@ -384,6 +447,7 @@ void app_render(int32_t *lr, uint32_t n, uint32_t master_q12)
         float mono[SPLFM_BLOCK];
         uint32_t t0 = plat_ticks24(), t1, t2, t3;
         splfm_play(&syn, mono, m);           /* (splfm_process, in its stages, each timed; the arp on its clock) */
+        gen_out();                           /* (linked: its arp's and sequencer's notes to the Lab) */
         t1 = plat_ticks24();
         splfm_fx(&syn, mono, l, r, m);
         t2 = plat_ticks24();
@@ -483,7 +547,7 @@ static void settings_load(void)          /* the saved settings, or the defaults 
         || set.midi_ch > 16u || set.scale > 5u || set.root > 11u || set.sync > 2u)
         settings_defaults();
     if (set.preset >= USER_BASE && !(user_used(set.preset - USER_BASE) &&   /* a user slot: kept if it holds one */
-                                     user_load(set.preset - USER_BASE, user_v[user_cur])))
+                                     user_load(set.preset - USER_BASE, user_v[user_cur], 0)))
         set.preset = 0;
 }
 
@@ -594,7 +658,7 @@ static void speak(void)
         text_cat(t, APP_NAME ". OCTAVE ");
         text_cat(t, o);
         text_cat(t, ". PRESET ");
-        upper(preset_name(set.preset), o2);
+        upper(edit_name_now(), o2);        /* (a sound the Lab sent: its name) */
         text_cat(t, o2);
         if (midi_count) {                    /* the last MIDI message in, as the screen shows it */
             static const char *const PORT[NPORTS] = {"USB", "BLE", "TRS"};
@@ -694,8 +758,6 @@ static void dsp_update(void)
 #include "ui.c"
 
 /* ------------------------------------------------------------ presets --- */
-static char edit_name[PV2_NAME];         /* the name of a sound the computer sent to play (SysEx PUT EDIT): "" none */
-static const char *edit_name_now(void) { return edit_name[0] ? edit_name : preset_name(set.preset); }
 /* the presets as PRESET steps through them: the factory's, then the user slots that hold a patch, round */
 static uint32_t preset_step(uint32_t from, int32_t e)
 {
@@ -710,13 +772,59 @@ static uint32_t preset_step(uint32_t from, int32_t e)
             at = i;
     return order[(uint32_t)(((int32_t)at + e % (int32_t)n + (int32_t)n) % (int32_t)n)];
 }
+/* the pattern block (sqb_t): SAVE takes one while the pattern plays or the arp is on, so a SEQ/ARP sound keeps its
+ * pattern, tempo and arp; loading one puts them back (the engine, the settings: SAVE lit, the pages). Its scale and
+ * root are the key the pattern is in (the Lab lays it on its pads by them): the FM-1's own scale lock is kept. */
+static void sq_capture(sqb_t *q)
+{
+    uint32_t i;
+    for (i = 0; i < SQB_LEN; i++)
+        q->b[i] = 0;
+    if (!ui.seq_play && !ui.arp)
+        return;
+    q->b[0] = (uint8_t)(1u | (ui.arp % 3u) << 1);
+    q->b[1] = set.seq_len;
+    q->b[2] = (uint8_t)set.seq_acc, q->b[3] = (uint8_t)(set.seq_acc >> 8);
+    for (i = 0; i < SPLFM_STEPS; i++)
+        q->b[4 + i] = (uint8_t)set.seq_note[i];
+    q->b[20] = set.bpm, q->b[21] = set.swing;
+    q->b[22] = (uint8_t)((set.arp_mode & 3u) | (set.arp_rate & 7u) << 2 | ((set.arp_oct - 1u) & 3u) << 5);
+    q->b[23] = set.arp_gate, q->b[24] = set.scale, q->b[25] = set.root;
+}
+static void sq_apply(const sqb_t *q)
+{
+    static const uint8_t G[6] = {SPLFM_BPM, SPLFM_SWING, SPLFM_ARP_MODE, SPLFM_ARP_RATE, SPLFM_ARP_OCT,
+                                 SPLFM_ARP_GATE};
+    uint32_t i, rate = q->b[22] >> 2 & 7u;
+    if (!(q->b[0] & 1u))
+        return;
+    set.seq_len = (uint8_t)(q->b[1] < 1u ? 1u : q->b[1] > SPLFM_STEPS ? SPLFM_STEPS : q->b[1]);
+    set.seq_acc = (uint16_t)(q->b[2] | q->b[3] << 8);
+    for (i = 0; i < SPLFM_STEPS; i++)
+        set.seq_note[i] = (int8_t)((int8_t)q->b[4 + i] < -1 ? -1 : (int8_t)q->b[4 + i]);
+    set.bpm = (uint8_t)(q->b[20] < 40u ? 40u : q->b[20] > 240u ? 240u : q->b[20]);
+    set.swing = (uint8_t)(q->b[21] > 50u ? 50u : q->b[21]);
+    set.arp_mode = (uint8_t)(q->b[22] & 3u);
+    set.arp_rate = (uint8_t)(rate > 5u ? 5u : rate);
+    set.arp_oct = (uint8_t)((q->b[22] >> 5 & 3u) + 1u);
+    set.arp_gate = (uint8_t)(q->b[23] < 5u ? 5u : q->b[23] > 100u ? 100u : q->b[23]);
+    set_dirty = 1;
+    for (i = 0; i < 6u; i++)
+        ev_post_param(G[i], global_get(G[i])), pg.p[G[i]] = global_get(G[i]);
+    for (i = 0; i < SPLFM_STEPS; i++)
+        ev_post(SEV_STEP, i | (set.seq_acc >> i & 1u) << 8, (uint32_t)(set.seq_note[i] + 1));
+    ev_post(SEV_LEN, set.seq_len, 0);
+    ui.arp = (uint8_t)(q->b[0] >> 1 & 3u) % 3u;
+    ev_post(SEV_ARP, ui.arp, 0);
+    ui.redraw = 1;
+}
 static void preset_select(uint32_t i)    /* a preset (a user slot: read from the flash), to the engine and the pages */
 {
     char name[24];
     uint32_t buf = 0;
     if (i >= USER_BASE) {
         uint32_t next = (user_cur + 1u) & 3u;
-        if (!user_load(i - USER_BASE, user_v[next])) {
+        if (!user_load(i - USER_BASE, user_v[next], &user_sq)) {
             app_say("PRESET", "EMPTY");
             return;
         }
@@ -725,6 +833,8 @@ static void preset_select(uint32_t i)    /* a preset (a user slot: read from the
     set.preset = (uint8_t)i;
     set_dirty = 1;
     edit_name[0] = 0;
+    if (i >= USER_BASE)                  /* its pattern, tempo and arp, if it carries them */
+        sq_apply(&user_sq);
     ev_post(SEV_PRESET, i, buf);
     upper(preset_name(i), name);
     patch_from_preset();
@@ -767,7 +877,8 @@ static void save_commit(void)
         v[i] = is_global(i) ? SPLFM_PARAMS[i].def : pg.p[i];
     user_name_for(edit_name_now(), u, name);
     ui.save_mode = 0;
-    if (user_save(u, name, v) != 0) {
+    sq_capture(&user_sq);                /* (playing a pattern or arping: the sound keeps them) */
+    if (user_save(u, name, v, &user_sq) != 0) {
         app_say("SAVE", "FAILED");
         return;
     }
@@ -791,8 +902,6 @@ static void save_commit(void)
     app_say(t, name);
     ui.redraw = 1;
 }
-
-static uint32_t midi_out_ch(void) { return set.midi_ch ? set.midi_ch - 1u : 0u; }   /* (OMNI sends on 1) */
 
 #include "sysex.c"                       /* SysEx: the Lab and librarians, the sound playing and the user slots */
 
@@ -819,7 +928,8 @@ static void input(void)
             ui.prs[k] = 0;
             ui.last_key = (int32_t)k;
             note_on(note, v);
-            plat_midi_send(0x09u | (0x90u | midi_out_ch()) << 8 | (uint32_t)note << 16 | v << 24, TO_USB | TO_BLE);   /* BLE: if built with it */
+            if (!(sx_linked && ui.arp))        /* linked, the arp on: its notes go instead (gen_out) */
+                plat_midi_send(0x09u | (0x90u | midi_out_ch()) << 8 | (uint32_t)note << 16 | v << 24, TO_USB | TO_BLE);   /* BLE: if built with it */
         } else if (!(keys & bit) && (ui.keys & bit)) {
             ui.prs[k] = 0;
             note_off(note);
@@ -940,6 +1050,11 @@ static void input(void)
     ui.keys = keys;
     ui.btn = btn;
     ui.lit = keys | key_lit(syn.pl.cur) | key_lit(syn.sq.cur);   /* (the arp's and the sequencer's notes light their keys) */
+    for (k = 0; k < NKEYS; k++) {            /* and MIDI's (the Lab's keys while linked, a DAW's): theirs */
+        int32_t n = 53 + (int32_t)k + 12 * set.octave;
+        if (n >= 0 && n < 128 && (midi_held[n >> 5] >> (n & 31) & 1u))
+            ui.lit |= 1u << k;
+    }
     /* the buttons lit for what is on: ARP on (LATCH half-lit), PLAY while the pattern plays (red during step
      * entry), REC during step entry; SAVE with changes to save */
     ui.lit_btn = btn | (set_dirty ? 1u << B_SAVE : 0u) | (ui.arp == 1u ? 1u << B_ARP : 0u) |
@@ -978,6 +1093,7 @@ void app_frame(void)
     }
     input();
     speak();
+    sx_poll(now);                            /* (SysEx: CHANGED for the Lab, when it follows) */
     for (i = 0; i < NE; i++)                 /* an encoder's light goes out */
         if (ui.turned_at[i] && now - ui.turned_at[i] < 400u && now > lit_until)
             lit_until = ui.turned_at[i] + 300u;
@@ -1068,6 +1184,32 @@ void app_file_changed(uint32_t obj)      /* the computer replaced the settings o
 }
 
 #ifdef PLAT_HOST
+/* the simulator's own commands: bank_spb2 B, bank B (1..8) rewritten as part 1's firmware saved it ("SPB2": no
+ * pattern blocks), for the test of an FM-1 updated with banks saved before part 3 */
+int app_host_cmd(const char *cmd, const char *a, const char *b, const char *c, const char *d)
+{
+    static uint8_t o[PLAT_STORE_MAX];
+    uint32_t bk, i, k, n = 0;
+    (void)b, (void)c, (void)d;
+    if (strcmp(cmd, "bank_spb2"))
+        return 0;
+    bk = (uint32_t)(a[0] - '1');
+    if (bk >= NBANKS || bank_read(bk) <= 0)
+        return 1;
+    bank_unpack();
+    for (k = 0; k < 4u; k++)
+        o[n++] = (uint8_t)(BANK_MAGIC2 >> (8u * k));
+    o[n++] = (uint8_t)SPLFM_NPARAM, o[n++] = (uint8_t)(SPLFM_NPARAM >> 8);
+    o[n++] = (uint8_t)BANK_SLOTS, o[n++] = 0;
+    for (i = 0; i < BANK_SLOTS; i++) {
+        for (k = 0; k < PV2_NAME; k++)
+            o[n++] = (uint8_t)bank_buf.s[i].name[k];
+        for (k = 0; k < SPLFM_NPARAM; k++)
+            o[n++] = (uint8_t)bank_buf.s[i].q[k], o[n++] = (uint8_t)(bank_buf.s[i].q[k] >> 8);
+    }
+    plat_store_save(OBJ_BANK0 + bk, o, n);
+    return 1;
+}
 int app_expect(const char *what, int *got)
 {
     if (!strcmp(what, "octave"))

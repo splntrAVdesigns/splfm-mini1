@@ -58,4 +58,5 @@ void app_say(const char *a, const char *b);   /* a short message on the screen a
 
 /* the host simulator's checks (host/plat_host.c "expect"): octave, preset, note (-1 none), dirty, turnsN */
 #define APP_HOST_EXPECT
+#define APP_HOST_CMD                     /* (the simulator: bank_spb2, app.c) */
 int app_expect(const char *what, int *got);

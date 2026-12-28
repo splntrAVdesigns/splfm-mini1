@@ -97,3 +97,88 @@ expect user1 1
 expect user3 1
 expect user2 0
 expect engine0 830
+# F3 part 3: SAVE while the arp is on keeps the arp and the pattern with the sound (its pattern block); loading it
+# puts them back, a sound saved without (the arp off, the pattern stopped) leaves them as they are
+tap ARP
+wait 30
+expect arp 1
+press SAVE
+wait 700
+release SAVE
+wait 30
+turn PRESET 1
+wait 30
+expect save_slot 4
+tap SAVE
+wait 60
+expect user4 1
+expect preset 131
+tap ARP
+wait 30
+tap ARP
+wait 30
+expect arp 0
+turn PRESET -1
+wait 30
+expect preset 130
+expect arp 0
+turn PRESET 1
+wait 30
+expect preset 131
+expect arp 1
+# a plain one: U1-01 (saved with the arp off) leaves the arp on
+turn PRESET -2
+wait 30
+expect preset 128
+expect arp 1
+# kept over a reboot (the arp itself is off at power-on, as ever): loaded again, on
+reboot
+wait 4000
+expect arp 0
+expect preset 130
+turn PRESET 1
+wait 30
+expect preset 131
+expect arp 1
+# an FM-1 updated from part 2's firmware: bank 1 as part 2 saved it (SPB2, no pattern blocks). Its patches still
+# load (U1-03's edit as saved), U1-04's pattern block is gone (its arp left as it is), and a save into it writes this
+# build's format, its other slots kept (the arp off first: the simulator's reboot keeps the screen's state)
+tap ARP
+wait 30
+tap ARP
+wait 30
+expect arp 0
+bank_spb2 1
+reboot
+wait 4000
+expect user1 1
+expect user3 1
+expect user4 1
+expect preset 130
+expect engine0 830
+turn PRESET 1
+wait 30
+expect preset 131
+expect arp 0
+tap ARP
+wait 30
+press SAVE
+wait 700
+release SAVE
+wait 30
+expect save_slot 4
+tap SAVE
+wait 60
+tap ARP
+wait 30
+tap ARP
+wait 30
+expect arp 0
+turn PRESET -1
+wait 30
+expect preset 130
+expect engine0 830
+turn PRESET 1
+wait 30
+expect preset 131
+expect arp 1
