@@ -1,13 +1,14 @@
 # F3: the user banks (app/bank.c). SAVE held 0.6 s: the save screen, at the first empty slot (or the patch's own);
 # PRESET picks any of the 128 (U1-01 .. U8-16); SAVE saves the patch as the pages have it; anything else cancels.
-# A short SAVE saves the settings, as before. PRESET steps through the factory's presets, then the filled slots.
+# A short SAVE saves the settings, as before. PRESET steps through the bank in use (a user bank: its filled slots);
+# BANKS (GLO a third time) chooses the bank.
 # Run by tests/run_tests.sh:
 #   app/build/host/splfm-mini1_host app/tests/banks.txt app/build/scenarios
 wait 4000
 expect user1 0
-turn PRESET 8
+select 1
 wait 30
-expect preset 8
+expect preset 1
 listen
 # an edit: OSC's K1 (the table position)
 tap EDIT
@@ -34,19 +35,31 @@ expect save_mode 0
 expect user3 1
 expect preset 130
 said SAVED U1-03 REESE GROWL
-# PRESET: back to the factory's last, on to the saved one (its edit kept)
+# PRESET: round the bank in use, U1 (one sound: it stays); BANKS: back to B8, on to U1 again (its edit kept)
 turn PRESET -1
 wait 30
-expect preset 12
+expect preset 130
+tap GLO
+wait 30
+tap GLO
+wait 30
+tap GLO
+wait 30
+expect page 16
+turn PRESET -1
+wait 30
+expect preset 112
 turn PRESET 1
 wait 30
 expect preset 130
 said PRESET REESE GROWL
 expect engine0 830
-# a second save from the factory's Reese Growl: the next free slot, the name numbered
-turn PRESET -5
+tap HOME
 wait 30
-expect preset 8
+# a second save from the library's Reese Growl: the next free slot, the name numbered
+select 1
+wait 30
+expect preset 1
 press SAVE
 wait 700
 release SAVE
@@ -76,13 +89,13 @@ wait 30
 expect save_mode 0
 said SAVE CANCELLED
 expect user2 0
-# PRESET steps over the empty slots: U1-01, U1-03, then round to the first factory preset
+# PRESET steps over the empty slots: U1-01, U1-03, then round to U1-01
 turn PRESET 1
 wait 30
 expect preset 130
 turn PRESET 1
 wait 30
-expect preset 0
+expect preset 128
 # a short SAVE: the settings (the preset in use); kept over a reboot with the banks
 turn PRESET -1
 wait 30

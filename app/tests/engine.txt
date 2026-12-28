@@ -1,9 +1,12 @@
-# Phase F2a: the SPLFM engine (splfm-core). Every factory preset sounds through the FM-1's render, never clips
+# Phase F2a: the SPLFM engine (splfm-core). The Lab's ten (the library's copies: select, B8-06 INIT, B1-01 SUB BASS,
+# ...) sound through the FM-1's render, never clip
 # past full scale (the safety limiter), and goes quiet after its release; the keys' octave and MIDI pitch bend reach
 # the engine. Run by tests/run_tests.sh:
 #   app/build/host/splfm-mini1_host app/tests/engine.txt app/build/scenarios
 wait 600
-expect preset 0
+select 117
+wait 30
+expect preset 117
 # 01 Init
 peakreset
 midi 90 3C 64
@@ -16,9 +19,9 @@ expect peak_db_min -40
 expect peak_db_max 0
 midi 80 3C 00
 wait 2500
-turn PRESET 1
+select 0
 wait 30
-expect preset 1
+expect preset 0
 # 02 Sub Bass
 peakreset
 midi 90 3C 64
@@ -31,9 +34,9 @@ expect peak_db_min -40
 expect peak_db_max 0
 midi 80 3C 00
 wait 2500
-turn PRESET 1
+select 112
 wait 30
-expect preset 2
+expect preset 112
 # 03 Glass Pluck
 peakreset
 midi 90 3C 64
@@ -46,7 +49,7 @@ expect peak_db_min -40
 expect peak_db_max 0
 midi 80 3C 00
 wait 2500
-turn PRESET 1
+select 3
 wait 30
 expect preset 3
 # 04 Wobble
@@ -61,9 +64,9 @@ expect peak_db_min -40
 expect peak_db_max 0
 midi 80 3C 00
 wait 2500
-turn PRESET 1
+select 113
 wait 30
-expect preset 4
+expect preset 113
 # 05 Air Pad
 peakreset
 midi 90 3C 64
@@ -76,9 +79,9 @@ expect peak_db_min -40
 expect peak_db_max 0
 midi 80 3C 00
 wait 2500
-turn PRESET 1
+select 2
 wait 30
-expect preset 5
+expect preset 2
 # 06 Acid Line
 peakreset
 midi 90 3C 64
@@ -91,9 +94,9 @@ expect peak_db_min -40
 expect peak_db_max 0
 midi 80 3C 00
 wait 2500
-turn PRESET 1
+select 114
 wait 30
-expect preset 6
+expect preset 114
 # 07 FM Bell
 peakreset
 midi 90 3C 64
@@ -106,9 +109,9 @@ expect peak_db_min -40
 expect peak_db_max 0
 midi 80 3C 00
 wait 2500
-turn PRESET 1
+select 115
 wait 30
-expect preset 7
+expect preset 115
 # 08 Hollow Lead
 peakreset
 midi 90 3C 64
@@ -121,9 +124,9 @@ expect peak_db_min -40
 expect peak_db_max 0
 midi 80 3C 00
 wait 2500
-turn PRESET 1
+select 1
 wait 30
-expect preset 8
+expect preset 1
 # 09 Reese Growl
 peakreset
 midi 90 3C 64
@@ -136,9 +139,9 @@ expect peak_db_min -40
 expect peak_db_max 0
 midi 80 3C 00
 wait 2500
-turn PRESET 1
+select 116
 wait 30
-expect preset 9
+expect preset 116
 # 10 Shimmer
 peakreset
 midi 90 3C 64
@@ -160,11 +163,11 @@ wait 300
 wavstop
 expect peak_db_max -80
 expect note -1
-# past the website's ten, the device's templates (Init Poly, Init Unison, Init Eco), then round to the first again,
+# the device's templates (B8-07 INIT POLY, B8-08 INIT UNISON, B8-09 INIT ECO) below; first INIT again,
 # where a chord's last note wins (a mono voice, last-note priority)
-turn PRESET 4
+select 117
 wait 30
-expect preset 0
+expect preset 117
 midi 90 30 64
 midi 90 37 64
 wait 30
@@ -200,9 +203,9 @@ expect note -1
 midi E0 00 40
 wait 3000
 # Phase F2b: the templates. Init Poly: a chord is a voice a note
-turn PRESET 10
+select 118
 wait 30
-expect preset 10
+expect preset 118
 expect engine24 1000
 peakreset
 midi 90 30 64
@@ -221,9 +224,9 @@ midi 80 37 00
 wait 3000
 expect voices 0
 # Init Unison: 4 copies a note, spread wide; a chord of 4 is POLY 4 x 4, the heaviest it gets
-turn PRESET 1
+select 119
 wait 30
-expect preset 11
+expect preset 119
 expect engine25 4000
 peakreset
 midi 90 30 64
@@ -243,9 +246,9 @@ midi 80 37 00
 midi 80 3B 00
 wait 3000
 # Init Eco: 8 voices, a ninth note steals the oldest
-turn PRESET 1
+select 120
 wait 30
-expect preset 12
+expect preset 120
 peakreset
 midi 90 30 64
 midi 90 32 64

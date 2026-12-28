@@ -57,7 +57,7 @@ expect_sysex F0 7D 53 46 02 7E 13 00 11 F7
 expect user3 0
 sysex F0 7D 53 46 02 03 02 00 05 F7
 expect_sysex F0 7D 53 46 02 7E 03 02 03 F7
-# CLEAR the slot playing: the first factory preset
+# CLEAR the slot playing: the first factory preset (B1-01)
 sysex F0 7D 53 46 02 13 00 00 13 F7
 expect_sysex F0 7D 53 46 02 7E 13 00 11 F7
 wait 30
@@ -112,10 +112,18 @@ expect user6 0
 sysex_out
 # CHANGED: the sound changed on the FM-1 (PRESET turned), held still 200 ms: the Lab is told (it follows)
 sysex_out
+tap GLO
+wait 30
+tap GLO
+wait 30
+tap GLO
+wait 30
 turn PRESET 1
 wait 400
 expect preset 0
 expect_sysex F0 7D 53 46 02 43 00 00 43 F7
+tap HOME
+wait 30
 # PLAYING and the player's notes (linked): PLAY starts the pattern, each step said (45 on step) and its note sent
 # as MIDI (step 1: 57, accented); STOP says so (step 127)
 tap ARP

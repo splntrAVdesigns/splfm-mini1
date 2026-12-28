@@ -18,7 +18,7 @@
  *               46 OCTAVE o: unasked, once a HELLO has come and whenever the keys' octave changes (o as for 15)
  *
  * s: a slot 0..127 as two 7-bit bytes (lo, hi); 0x7F 0x7F the sound playing ("edit"). p: a preset, set.preset's
- * numbers (0..NPRE-1 the factory's, 128..255 the user's) as lo, hi. A name: 15 bytes of ASCII 0x20..0x7E (0: the end).
+ * numbers (0..127 the library's: bank * 16 + sound; 128..255 the user's) as lo, hi. A name: 15 bytes of ASCII 0x20..0x7E (0: the end).
  * A patch: s, name, the parameter count (lo, hi), then each parameter's 16 bits as three 7-bit bytes (bits 0-6,
  * 7-13, 14-15): splfm patch v2 (bank.c), its values across each parameter's range by its SPLFM_PARAMS index; then,
  * for a SEQ/ARP sound (F3 part 3), its pattern block: 0x01 and the block's 26 bytes (sqb_t, app.c) as two 7-bit bytes
