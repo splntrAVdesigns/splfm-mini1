@@ -34,12 +34,14 @@ const PHRASE = [
   [2.4, 43, 1.0, 0.6],
 ];
 const LEN = 3.6;
+// and a held chord (a pad's or a stab's use): each measure is the larger of the two takes
+const CHORD = [[0.0, 48, 0.85, 2.4], [0.0, 52, 0.8, 2.4], [0.0, 55, 0.8, 2.4]];
 
-function render(w, index, p) {
+function render(w, index, p, phrase = PHRASE) {
   if (w.init(SR) !== 0) throw new Error("init");
   for (const [id, v] of Object.entries(p)) w.set(index[id], v);
   const ev = [];
-  for (const [t, n, vel, d] of PHRASE) ev.push([t, n, vel, 1], [t + d, n, 0, 0]);
+  for (const [t, n, vel, d] of phrase) ev.push([t, n, vel, 1], [t + d, n, 0, 0]);
   ev.sort((a, b) => a[0] - b[0] || a[3] - b[3]);
   const blocks = Math.ceil((LEN * SR) / BLOCK);
   const out = new Float32Array(w.memory.buffer, w.out(), BLOCK);
@@ -102,7 +104,9 @@ for (const f of files) {
       else if (typeof v !== "number" || !(Math.fround(v) >= Math.fround(d.min) && Math.fround(v) <= Math.fround(d.max))) fail(`${tag}: ${id} ${v} outside ${d.min}..${d.max}`);
       else if (d.step && !Number.isInteger(v)) fail(`${tag}: ${id} ${v} must be whole`);
     }
-    const r = render(w, index, pr.p ?? {});
+    const a = render(w, index, pr.p ?? {}), c = render(w, index, pr.p ?? {}, CHORD);
+    const r = { peak: Math.max(a.peak, c.peak), pre: Math.max(a.pre, c.pre), rms: Math.max(a.rms, c.rms), finite: a.finite && c.finite,
+      hot: Math.max(a.hot, c.hot), blocks: a.blocks };
     if (!r.finite) fail(`${tag}: not finite`);
     if (r.peak < 0.05) fail(`${tag}: nearly silent (peak ${db(r.peak).toFixed(1)} dB)`);
     if (r.hot > r.blocks * 0.25) fail(`${tag}: on the limiter in ${r.hot} of ${r.blocks} blocks`);

@@ -5,8 +5,8 @@
 | Bank | Title | Status |
 |---|---|---|
 | 1 | BASS | `bank1.json`, approved (Dec 28) |
-| 2 | LEAD | `bank2.json`, in audition |
-| 3 | PAD | to do |
+| 2 | LEAD | `bank2.json`, approved (Dec 28); WT POS movement added after |
+| 3 | PAD | `bank3.json`, in audition |
 | 4 | KEYS/PLUCK | to do |
 | 5 | SEQ/ARP | last: its sounds carry a pattern, arp settings and a tempo (patterns in a patch) |
 | 6 | FX/ATMOS | to do |
@@ -17,7 +17,8 @@
 
 1. A bank is designed here as `bankN.json` and checked by `tests/library/check.mjs` (part of `tests/run_tests.sh`):
    valid ids and ranges, names, and a render through the core's WebAssembly build (the FM-1's code, FX and
-   limiter included) that must be finite, not silent, off the limiter, and within 6 dB of the bank's other sounds.
+   limiter included), a phrase and a held chord, that must be finite, not silent, off the limiter, and within 6 dB of the
+   bank's other sounds.
 2. The site copies the bank into the Lab (`npm run sync:splfm-lib` in splntr-web), where it is auditioned in the
    preset menu's bank tabs. The Lab's C engine plays the FM-1's whole FX chain, so it sounds as the FM-1 will.
 3. Notes from the audition are tuned here; the bank is merged.
