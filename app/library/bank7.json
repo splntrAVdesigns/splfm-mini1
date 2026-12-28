@@ -1,0 +1,183 @@
+{
+  "bank": 7,
+  "title": "EXPERIMENTAL",
+  "about": "SPLFM-MINI1 factory library, bank 7. Each sound lists the values that differ from the core's defaults (SPLFM_PARAMS, by id); the rest are the defaults. Globals (bpm, swing, the arp, MIDI channel, scale, root, clock) are never part of a sound. Names: up to 15 characters, ASCII.",
+  "presets": [
+    {
+      "name": "LIQUID WUB",
+      "note": "LFO 1 at 1/8 on the cutoff against LFO 2 at 1/8T on the GROWL table: each wobble lands on a new vowel",
+      "p": {
+        "octave": -1, "attack": 0.004, "decay": 1, "sustain": 0.9, "release": 0.15, "mix": 0, "wtPos": 0.45,
+        "ratio": 2, "fmAmount": 0.25, "fmFeedback": 0.3, "opEnv": 0.2, "lfoAmount": 0.7, "lfoDest": 3, "lfoShape": 0,
+        "lfoSync": 6, "cutoff": 700, "res": 0.45, "drive": 0.35, "table": 7, "filterType": 1, "filterDrive": 0.45,
+        "subLevel": 0.3, "lfo2Shape": 1, "lfo2Sync": 5, "lfo2Dest": 1, "lfo2Amt": 0.4, "ott": 0.4, "mod1Src": 3,
+        "mod1Dest": 3, "mod1Amt": 0.2
+      }
+    },
+    {
+      "name": "TALKING WOBBLE",
+      "note": "LFO 1 sweeps the VOWEL table at 1/4 while LFO 2 moves the filter at 1/8D: a bass that talks back",
+      "p": {
+        "octave": -1, "attack": 0.004, "decay": 1, "sustain": 0.9, "release": 0.15, "mix": 0, "wtPos": 0.5, "ratio": 1,
+        "fmAmount": 0.15, "fmFeedback": 0.2, "opEnv": 0.2, "lfoAmount": 0.9, "lfoDest": 0, "lfoShape": 1, "lfoSync": 9,
+        "cutoff": 1400, "res": 0.4, "drive": 0.35, "table": 4, "filterType": 0, "filterDrive": 0.4, "subLevel": 0.3,
+        "lfo2Shape": 0, "lfo2Sync": 7, "lfo2Dest": 4, "lfo2Amt": 0.35, "ott": 0.4
+      }
+    },
+    {
+      "name": "STEP WUB",
+      "note": "Riddim: LFO 2 in S&H at 1/16 steps the table and the FM, under a straight 1/4 filter wobble on LFO 1",
+      "p": {
+        "octave": -1, "attack": 0.004, "decay": 1, "sustain": 0.9, "release": 0.15, "mix": 0, "wtPos": 0.5, "ratio": 3,
+        "fmAmount": 0.3, "fmFeedback": 0.35, "opEnv": 0.1, "lfoAmount": 0.6, "lfoDest": 3, "lfoShape": 1, "lfoSync": 9,
+        "cutoff": 900, "res": 0.4, "drive": 0.35, "table": 9, "filterType": 1, "filterDrive": 0.5, "subLevel": 0.3,
+        "lfo2Shape": 3, "lfo2Sync": 3, "lfo2Dest": 1, "lfo2Amt": 0.45, "ott": 0.45, "mod1Src": 3, "mod1Dest": 2,
+        "mod1Amt": 0.35
+      }
+    },
+    {
+      "name": "ROLLING NEURO",
+      "note": "DnB neuro reese: three detuned GROWL copies, LFO 1 slowly on the cutoff, LFO 2 at 1/4 on the warp and the FM feedback",
+      "p": {
+        "octave": -1, "attack": 0.004, "decay": 1, "sustain": 0.9, "release": 0.15, "mix": 0, "wtPos": 0.6, "ratio": 1,
+        "fmAmount": 0.3, "fmFeedback": 0.45, "opEnv": 0.1, "lfoRate": 0.3, "lfoAmount": 0.35, "lfoDest": 3,
+        "lfoShape": 1, "cutoff": 1600, "res": 0.35, "drive": 0.3, "unison": 3, "detune": 0.22, "spread": 0.5,
+        "table": 7, "warp": 2, "warpAmt": 0.25, "filterType": 1, "filterDrive": 0.4, "subLevel": 0.3, "lfo2Shape": 1,
+        "lfo2Sync": 9, "lfo2Dest": 7, "lfo2Amt": 0.4, "ott": 0.4, "mod1Src": 3, "mod1Dest": 3, "mod1Amt": 0.3
+      }
+    },
+    {
+      "name": "RIDDIM GATE",
+      "note": "A square LFO 1 at 1/8 gating the filter, LFO 2 at 1/16T moving the table: every gate opens on a different tone",
+      "p": {
+        "octave": -1, "attack": 0.004, "decay": 1, "sustain": 0.9, "release": 0.15, "mix": 0, "wtPos": 0.4, "ratio": 2,
+        "fmAmount": 0.2, "fmFeedback": 0.3, "opEnv": 0.1, "lfoAmount": 0.9, "lfoDest": 3, "lfoShape": 2, "lfoSync": 6,
+        "cutoff": 650, "res": 0.4, "drive": 0.35, "table": 1, "filterType": 1, "filterDrive": 0.5, "subLevel": 0.3,
+        "subShape": 1, "lfo2Shape": 1, "lfo2Sync": 2, "lfo2Dest": 1, "lfo2Amt": 0.45, "ott": 0.45, "mod1Src": 2,
+        "mod1Dest": 6, "mod1Amt": 0.25
+      }
+    },
+    {
+      "name": "TEAROUT SCREECH",
+      "note": "Tearout mid: a fast LFO 2 on the FM amount, LFO 1 on the warp through the matrix, a pitch flick on every note",
+      "p": {
+        "octave": 0, "attack": 0.004, "decay": 1, "sustain": 0.9, "release": 0.15, "mix": 0, "wtPos": 0.7, "ratio": 4,
+        "fmAmount": 0.35, "fmFeedback": 0.5, "opEnv": 0.1, "lfoRate": 5, "lfoAmount": 0.4, "lfoDest": 0, "lfoShape": 0,
+        "cutoff": 4000, "res": 0.45, "drive": 0.35, "table": 8, "warp": 3, "warpAmt": 0.3, "filterDrive": 0.5,
+        "menvAttack": 0.001, "menvDecay": 0.08, "menvSustain": 0, "menvRelease": 0.05, "menvDest": 0, "menvAmt": 0.25,
+        "lfo2Shape": 0, "lfo2Sync": 2, "lfo2Dest": 2, "lfo2Amt": 0.4, "ott": 0.5, "mod1Src": 2, "mod1Dest": 7,
+        "mod1Amt": 0.4
+      }
+    },
+    {
+      "name": "GLITCH STUTTER",
+      "note": "Synced S&H jumping the pitch and the filter at 1/16: a glitchy, stuttering line",
+      "p": {
+        "wtPos": 0.6, "octave": 0, "ratio": 3, "fmAmount": 0.2, "fmFeedback": 0.2, "opEnv": 0.3, "attack": 0.002,
+        "decay": 1, "sustain": 0.85, "release": 0.15, "lfoAmount": 0.8, "lfoDest": 3, "lfoShape": 3, "lfoSync": 3,
+        "cutoff": 2500, "res": 0.45, "drive": 0.3, "mix": 0.25, "delaySync": 2, "feedback": 2, "table": 9,
+        "lfo2Shape": 3, "lfo2Sync": 3, "lfo2Dest": 0, "lfo2Amt": 0.25, "ott": 0.3, "mod1Src": 3, "mod1Dest": 1,
+        "mod1Amt": 0.4
+      }
+    },
+    {
+      "name": "POLYRHYTHM",
+      "note": "LFO 1 at 1/4T against LFO 2 at 1/8D, cross-rhythms through the table and the filter; good held as a chord",
+      "p": {
+        "voices": 1, "wtPos": 0.5, "octave": 0, "ratio": 1, "fmAmount": 0.15, "fmFeedback": 0.1, "opEnv": 0.2,
+        "attack": 0.02, "decay": 1.5, "sustain": 0.85, "release": 0.6, "lfoAmount": 0.5, "lfoDest": 0, "lfoShape": 1,
+        "lfoSync": 8, "cutoff": 2200, "res": 0.4, "drive": 0.15, "mix": 0.25, "delaySync": 7, "feedback": 2,
+        "unison": 2, "detune": 0.15, "spread": 0.8, "table": 10, "lfo2Shape": 0, "lfo2Sync": 7, "lfo2Dest": 4,
+        "lfo2Amt": 0.4, "reverbMix": 0.3, "reverbSize": 0.6
+      }
+    },
+    {
+      "name": "FM CHAOS",
+      "note": "Unstable metal: high FM feedback, S&H on the FM amount, LFO 1 rattling the feedback through the matrix",
+      "p": {
+        "wtPos": 0.3, "octave": 0, "ratio": 7, "fmAmount": 0.45, "fmFeedback": 0.7, "opEnv": 0.2, "attack": 0.003,
+        "decay": 1, "sustain": 0.8, "release": 0.3, "lfoRate": 11, "lfoAmount": 0.5, "lfoDest": 2, "lfoShape": 3,
+        "cutoff": 6000, "res": 0.3, "drive": 0.25, "mix": 0.2, "delaySync": 4, "feedback": 1, "table": 15,
+        "lfo2Rate": 0.7, "lfo2Shape": 1, "lfo2Mode": 1, "lfo2Dest": 3, "lfo2Amt": 0.3, "reverbMix": 0.2, "ott": 0.3,
+        "mod1Src": 2, "mod1Dest": 3, "mod1Amt": 0.3
+      }
+    },
+    {
+      "name": "SPECTRAL DRIFT",
+      "note": "Free-running LFOs on the warp and the FM SWEEP table at unrelated rates: never the same twice",
+      "p": {
+        "voices": 1, "wtPos": 0.5, "octave": 0, "ratio": 3, "fmAmount": 0.1, "fmFeedback": 0.05, "opEnv": 0.2,
+        "attack": 0.8, "decay": 3, "sustain": 0.9, "release": 2.5, "lfoRate": 0.11, "lfoAmount": 0.6, "lfoDest": 0,
+        "lfoShape": 0, "cutoff": 5000, "res": 0.25, "drive": 0.05, "mix": 0.25, "delaySync": 11, "feedback": 2,
+        "unison": 2, "detune": 0.2, "spread": 1, "table": 11, "warp": 2, "warpAmt": 0.2, "lfo2Rate": 0.07,
+        "lfo2Shape": 1, "lfo2Mode": 1, "lfo2Dest": 7, "lfo2Amt": 0.45, "reverbMix": 0.45, "reverbSize": 0.85
+      }
+    },
+    {
+      "name": "DRUNK WOBBLE",
+      "note": "Two unsynced wobbles a hair apart (1.9 and 2.05 Hz) on the cutoff and the table, phasing in and out",
+      "p": {
+        "octave": -1, "attack": 0.004, "decay": 1, "sustain": 0.9, "release": 0.15, "mix": 0, "wtPos": 0.5, "ratio": 2,
+        "fmAmount": 0.2, "fmFeedback": 0.3, "opEnv": 0.1, "lfoRate": 1.9, "lfoAmount": 0.6, "lfoDest": 3,
+        "lfoShape": 0, "cutoff": 800, "res": 0.45, "drive": 0.35, "table": 7, "filterType": 1, "filterDrive": 0.45,
+        "subLevel": 0.3, "lfo2Rate": 2.05, "lfo2Shape": 0, "lfo2Mode": 1, "lfo2Dest": 1, "lfo2Amt": 0.45, "ott": 0.4
+      }
+    },
+    {
+      "name": "TAPE MELT",
+      "note": "A slow, deep pitch warble with the ORGAN table melting through its frames, dark and wide",
+      "p": {
+        "voices": 1, "wtPos": 0.5, "octave": 0, "ratio": 1, "fmAmount": 0.1, "fmFeedback": 0, "opEnv": 0.2,
+        "attack": 0.1, "decay": 2, "sustain": 0.8, "release": 1.2, "lfoRate": 0.6, "lfoAmount": 0.5, "lfoDest": 1,
+        "lfoShape": 0, "cutoff": 1800, "res": 0.2, "drive": 0.3, "mix": 0.2, "delaySync": 10, "feedback": 1,
+        "table": 2, "filterDrive": 0.3, "noiseLevel": 0.06, "noiseColor": 0.15, "lfo2Rate": 0.17, "lfo2Shape": 1,
+        "lfo2Mode": 1, "lfo2Dest": 1, "lfo2Amt": 0.5, "chorusMix": 0.4, "chorusRate": 0.25, "reverbMix": 0.3,
+        "reverbSize": 0.55, "mod1Src": 3, "mod1Dest": 0, "mod1Amt": 0.02
+      }
+    },
+    {
+      "name": "VOWEL SEQUENCER",
+      "note": "S&H on the VOWEL table at 1/8: random talking steps, a 1/16D delay answering",
+      "p": {
+        "wtPos": 0.5, "octave": 0, "level": 1, "ratio": 1, "fmAmount": 0.1, "fmFeedback": 0.1, "opEnv": 0.2,
+        "attack": 0.003, "decay": 1, "sustain": 0.9, "release": 0.25, "lfoAmount": 0.95, "lfoDest": 0, "lfoShape": 3,
+        "lfoSync": 6, "cutoff": 3500, "res": 0.35, "drive": 0.3, "mix": 0.25, "delaySync": 4, "feedback": 1,
+        "table": 4, "lfo2Shape": 3, "lfo2Sync": 6, "lfo2Dest": 4, "lfo2Amt": 0.2, "ott": 0.45
+      }
+    },
+    {
+      "name": "ALIEN CHOIR",
+      "note": "The CHOIR table with bent warp and slow S&H steps through its voices, a pitch shimmer, a long hall",
+      "p": {
+        "voices": 1, "wtPos": 0.5, "level": 1, "octave": 0, "ratio": 1, "fmAmount": 0.08, "fmFeedback": 0,
+        "opEnv": 0.2, "attack": 0.6, "decay": 2, "sustain": 0.85, "release": 2, "lfoRate": 6, "lfoAmount": 0.15,
+        "lfoDest": 1, "lfoShape": 0, "cutoff": 5000, "res": 0.2, "drive": 0.15, "mix": 0.2, "delaySync": 9,
+        "feedback": 2, "unison": 2, "detune": 0.2, "spread": 1, "table": 5, "warp": 2, "warpAmt": 0.35,
+        "lfo2Rate": 0.8, "lfo2Shape": 3, "lfo2Mode": 1, "lfo2Dest": 1, "lfo2Amt": 0.45, "reverbMix": 0.5,
+        "reverbSize": 0.9, "ott": 0.5
+      }
+    },
+    {
+      "name": "DIGI SHARDS",
+      "note": "Broken glass: the GLASS table splintered by S&H on the FM and the table, ringing in a 1/16T delay",
+      "p": {
+        "voices": 1, "wtPos": 0.6, "level": 1, "octave": 1, "ratio": 9, "fmAmount": 0.3, "fmFeedback": 0.2, "opEnv": 1,
+        "attack": 0.001, "decay": 0.6, "sustain": 0.1, "release": 0.8, "lfoRate": 14, "lfoAmount": 0.6, "lfoDest": 2,
+        "lfoShape": 3, "cutoff": 12000, "res": 0.15, "drive": 0.15, "mix": 0.35, "delaySync": 2, "feedback": 2,
+        "table": 13, "lfo2Rate": 9, "lfo2Shape": 3, "lfo2Mode": 0, "lfo2Dest": 1, "lfo2Amt": 0.5, "reverbMix": 0.4,
+        "reverbSize": 0.7, "ott": 0.5
+      }
+    },
+    {
+      "name": "RING BELL",
+      "note": "Inharmonic FM at a 0.5 ratio with heavy feedback: a ring-mod-style bell that wobbles as it fades",
+      "p": {
+        "voices": 1, "wtPos": 0, "level": 1, "octave": 0, "ratio": 0, "fmAmount": 0.55, "fmFeedback": 0.3,
+        "opEnv": 0.8, "attack": 0.001, "decay": 2, "sustain": 0, "release": 1.5, "lfoRate": 3, "lfoAmount": 0.3,
+        "lfoDest": 2, "lfoShape": 0, "cutoff": 9000, "res": 0.1, "drive": 0.2, "mix": 0.25, "delaySync": 9,
+        "feedback": 1, "table": 15, "lfo2Rate": 0.4, "lfo2Shape": 1, "lfo2Mode": 0, "lfo2Dest": 1, "lfo2Amt": 0.3,
+        "reverbMix": 0.4, "reverbSize": 0.7, "ott": 0.5
+      }
+    }
+  ]
+}

@@ -9,8 +9,8 @@
 | 3 | PAD | `bank3.json`, approved (Dec 28) |
 | 4 | KEYS/PLUCK | `bank4.json`, approved (Dec 28) |
 | 5 | SEQ/ARP | last: its sounds carry a pattern, arp settings and a tempo (patterns in a patch) |
-| 6 | FX/ATMOS | `bank6.json`, in audition |
-| 7 | EXPERIMENTAL | to do |
+| 6 | FX/ATMOS | `bank6.json`, approved (Dec 28) |
+| 7 | EXPERIMENTAL | `bank7.json`, in audition |
 | 8 | CLASSICS + INIT | the Lab's 10 presets, reworked, and 6 Init templates |
 
 ## Workflow
