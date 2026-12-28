@@ -1,0 +1,198 @@
+{
+  "bank": 5,
+  "title": "SEQ/ARP",
+  "about": "SPLFM-MINI1 factory library, bank 5. Each sound lists the values that differ from the core's defaults (SPLFM_PARAMS, by id); the rest are the defaults. Globals (bpm, swing, the arp, MIDI channel, scale, root, clock) are never in a sound's \"p\": a SEQ/ARP sound keeps its pattern, tempo and arp in \"seq\". Names: up to 15 characters, ASCII.",
+  "presets": [
+    {
+      "name": "TECHNO ROLL",
+      "note": "SEQ 130: a rolling 16th A-minor bassline, a tight saw pluck snapping through LP 24; press PLAY",
+      "p": {
+        "octave": 0, "wtPos": 0.85, "level": 0.55, "ratio": 1, "fmAmount": 0.05, "opEnv": 0.3, "attack": 0.002, "decay": 0.15,
+        "sustain": 0.2, "release": 0.08, "lfoAmount": 0, "cutoff": 450, "res": 0.5, "drive": 0.25, "mix": 0,
+        "filterType": 1, "filterDrive": 0.35, "subLevel": 0.3, "keyTrack": 0.3, "menvAttack": 0.001, "menvDecay": 0.12,
+        "menvSustain": 0, "menvRelease": 0.08, "menvDest": 4, "menvAmt": 0.45, "lfo2Shape": 1, "lfo2Sync": 14,
+        "lfo2Dest": 4, "lfo2Amt": 0.15, "ott": 0.3, "mod1Src": 1, "mod1Dest": 1, "mod1Amt": 0.2
+      },
+      "seq": {"arp": 0, "notes": [33, 33, 45, 33, 33, 38, 33, 45, 33, 33, 45, 33, 40, 33, 38, 36], "acc": "x...x...x...x...", "bpm": 130, "swing": 0, "arpMode": 0, "arpRate": 3, "arpOct": 1, "arpGate": 80, "scale": 0, "root": 9}
+    },
+    {
+      "name": "ACID SEQ",
+      "note": "SEQ 132: a 303 line in E phrygian, accents pushing the resonant LP 24, 1/16D delay; press PLAY",
+      "p": {
+        "octave": 0, "wtPos": 0.95, "level": 0.55, "ratio": 1, "fmAmount": 0.04, "opEnv": 0.5, "attack": 0.002, "decay": 0.25,
+        "sustain": 0.3, "release": 0.08, "lfoAmount": 0, "cutoff": 380, "res": 0.8, "drive": 0.35, "mix": 0.18,
+        "delaySync": 4, "feedback": 1, "filterType": 1, "filterDrive": 0.3, "keyTrack": 0.4, "menvAttack": 0.001,
+        "menvDecay": 0.18, "menvSustain": 0, "menvRelease": 0.1, "menvDest": 4, "menvAmt": 0.5, "lfo2Shape": 1,
+        "lfo2Sync": 15, "lfo2Dest": 4, "lfo2Amt": 0.15, "glideMode": 2, "glideTime": 0.05, "mod1Src": 1, "mod1Dest": 1,
+        "mod1Amt": 0.15
+      },
+      "seq": {"arp": 0, "notes": [40, 40, 52, 40, 41, 40, 45, 52, 40, 47, 40, 41, 52, 40, 45, 40], "acc": "x..x..x...x..x..", "bpm": 132, "swing": 0, "arpMode": 0, "arpRate": 3, "arpOct": 1, "arpGate": 80, "scale": 4, "root": 4}
+    },
+    {
+      "name": "HOUSE BASS",
+      "note": "SEQ 124: an offbeat D-dorian organ bass, round and bouncy; press PLAY",
+      "p": {
+        "octave": 0, "wtPos": 0.45, "level": 0.65, "ratio": 1, "fmAmount": 0.08, "opEnv": 0.5, "attack": 0.002, "decay": 0.25,
+        "sustain": 0.4, "release": 0.1, "lfoAmount": 0, "cutoff": 1800, "res": 0.15, "drive": 0.25, "mix": 0,
+        "table": 2, "subLevel": 0.25, "keyTrack": 0.3, "menvAttack": 0.001, "menvDecay": 0.15, "menvSustain": 0,
+        "menvRelease": 0.1, "menvDest": 1, "menvAmt": 0.2, "chorusMix": 0.15
+      },
+      "seq": {"arp": 0, "notes": [-1, 38, -1, 38, -1, 38, -1, 41, -1, 38, -1, 38, -1, 45, 43, 41], "acc": ".x...x...x...x..", "bpm": 124, "swing": 12, "arpMode": 0, "arpRate": 3, "arpOct": 1, "arpGate": 80, "scale": 3, "root": 2}
+    },
+    {
+      "name": "NEURO ROLLER",
+      "note": "SEQ 174: a DnB neuro roller in F minor, GROWL table swept by a 1/8T LFO 2; press PLAY",
+      "p": {
+        "octave": 0, "wtPos": 0.5, "level": 0.55, "ratio": 2, "fmAmount": 0.25, "fmFeedback": 0.35, "opEnv": 0.2, "attack": 0.002,
+        "decay": 0.3, "sustain": 0.6, "release": 0.12, "lfoAmount": 0.35, "lfoDest": 3, "lfoShape": 1, "lfoSync": 6,
+        "cutoff": 1200, "res": 0.4, "drive": 0.2, "mix": 0, "table": 7, "filterType": 1, "filterDrive": 0.45,
+        "subLevel": 0.3, "lfo2Shape": 1, "lfo2Sync": 5, "lfo2Dest": 1, "lfo2Amt": 0.4, "ott": 0.4
+      },
+      "seq": {"arp": 0, "notes": [29, -1, 29, 29, -1, 29, 41, -1, 29, -1, 29, 34, -1, 29, 32, -1], "acc": "x....x..x....x..", "bpm": 174, "swing": 0, "arpMode": 0, "arpRate": 3, "arpOct": 1, "arpGate": 80, "scale": 0, "root": 5}
+    },
+    {
+      "name": "JUNGLE SUB",
+      "note": "SEQ 168: a G-minor jungle sub, long tails ringing between the hits; press PLAY",
+      "p": {
+        "octave": 0, "wtPos": 0, "level": 0.45, "ratio": 1, "fmAmount": 0.06, "opEnv": 1, "attack": 0.002, "decay": 0.6,
+        "sustain": 0.5, "release": 0.45, "lfoAmount": 0, "cutoff": 1500, "res": 0.05, "drive": 0.15, "mix": 0,
+        "table": 14, "subLevel": 0.2, "menvAttack": 0.001, "menvDecay": 0.05, "menvSustain": 0, "menvRelease": 0.05,
+        "menvDest": 0, "menvAmt": 0.05
+      },
+      "seq": {"arp": 0, "notes": [31, -1, -1, 31, -1, -1, 36, -1, 31, -1, -1, 31, -1, 38, -1, -1], "acc": "x.....x.x....x..", "bpm": 168, "swing": 0, "arpMode": 0, "arpRate": 3, "arpOct": 1, "arpGate": 80, "scale": 0, "root": 7}
+    },
+    {
+      "name": "HALFTIME WUB",
+      "note": "SEQ 140: a half-time dubstep wub in F minor, LFO 1 at 1/8 on the cutoff, LFO 2 at 1/16T on the table; press PLAY",
+      "p": {
+        "octave": 0, "wtPos": 0.45, "level": 0.55, "ratio": 2, "fmAmount": 0.25, "fmFeedback": 0.3, "opEnv": 0.1, "attack": 0.003,
+        "decay": 1, "sustain": 0.9, "release": 0.35, "lfoAmount": 0.75, "lfoDest": 3, "lfoShape": 0, "lfoSync": 6,
+        "cutoff": 700, "res": 0.45, "drive": 0.2, "mix": 0, "table": 7, "filterType": 1, "filterDrive": 0.5,
+        "subLevel": 0.3, "lfo2Shape": 1, "lfo2Sync": 2, "lfo2Dest": 1, "lfo2Amt": 0.35, "ott": 0.45
+      },
+      "seq": {"arp": 0, "notes": [29, -1, -1, -1, -1, -1, 29, -1, -1, -1, 29, -1, 37, -1, 36, -1], "acc": "x.....x...x.x...", "bpm": 140, "swing": 0, "arpMode": 0, "arpRate": 3, "arpOct": 1, "arpGate": 80, "scale": 0, "root": 5}
+    },
+    {
+      "name": "MINIMAL BLIP",
+      "note": "SEQ 126: sparse FM blips in C pentatonic answering in a 1/8D delay; press PLAY",
+      "p": {
+        "octave": 0, "wtPos": 0.1, "ratio": 5, "fmAmount": 0.35, "fmFeedback": 0.1, "opEnv": 1, "attack": 0.001,
+        "decay": 0.15, "sustain": 0, "release": 0.1, "lfoAmount": 0, "cutoff": 7000, "res": 0.15, "drive": 0.15,
+        "mix": 0.4, "delaySync": 7, "feedback": 2, "table": 9, "menvAttack": 0.001, "menvDecay": 0.1, "menvSustain": 0,
+        "menvRelease": 0.08, "menvDest": 1, "menvAmt": 0.3, "lfo2Rate": 0.2, "lfo2Shape": 1, "lfo2Mode": 1,
+        "lfo2Dest": 2, "lfo2Amt": 0.15, "reverbMix": 0.2, "reverbSize": 0.5, "level": 1
+      },
+      "seq": {"arp": 0, "notes": [60, -1, -1, 65, -1, -1, 70, -1, -1, 63, -1, -1, 67, -1, -1, 72], "acc": "x.....x.....x...", "bpm": 126, "swing": 0, "arpMode": 0, "arpRate": 3, "arpOct": 1, "arpGate": 80, "scale": 1, "root": 0}
+    },
+    {
+      "name": "RAVE STAB SEQ",
+      "note": "SEQ 165: jungle rave stabs in A minor, organ-saw hits with a room; press PLAY",
+      "p": {
+        "voices": 1, "octave": 0, "wtPos": 0.75, "ratio": 3, "fmAmount": 0.2, "fmFeedback": 0.1, "opEnv": 0.9,
+        "attack": 0.001, "decay": 0.3, "sustain": 0.1, "release": 0.2, "lfoAmount": 0, "cutoff": 5000, "res": 0.25,
+        "drive": 0.45, "mix": 0.2, "delaySync": 6, "feedback": 1, "unison": 2, "detune": 0.2, "spread": 0.7,
+        "table": 2, "menvAttack": 0.001, "menvDecay": 0.2, "menvSustain": 0, "menvRelease": 0.15, "menvDest": 1,
+        "menvAmt": -0.3, "reverbMix": 0.2, "reverbSize": 0.35, "ott": 0.45, "level": 1
+      },
+      "seq": {"arp": 0, "notes": [57, -1, -1, 57, -1, -1, 57, -1, 64, -1, -1, 64, -1, -1, 65, -1], "acc": "x..x..x.x..x..x.", "bpm": 165, "swing": 0, "arpMode": 0, "arpRate": 3, "arpOct": 1, "arpGate": 80, "scale": 0, "root": 9}
+    },
+    {
+      "name": "DUB TECHNO SEQ",
+      "note": "SEQ 118: a D-minor dub chord stab every few steps, into a long feedback delay and a hall; press PLAY",
+      "p": {
+        "voices": 1, "octave": 0, "wtPos": 0.75, "ott": 0.3, "ratio": 1, "fmAmount": 0.1, "fmFeedback": 0.05, "opEnv": 0.6,
+        "attack": 0.003, "decay": 0.35, "sustain": 0.1, "release": 0.4, "lfoAmount": 0, "cutoff": 1400, "res": 0.4,
+        "drive": 0.35, "mix": 0.45, "delaySync": 7, "feedback": 3, "unison": 2, "detune": 0.12, "spread": 0.6,
+        "table": 2, "lfo2Shape": 0, "lfo2Sync": 15, "lfo2Dest": 4, "lfo2Amt": 0.3, "menvAttack": 0.001,
+        "menvDecay": 0.3, "menvSustain": 0, "menvRelease": 0.2, "menvDest": 1, "menvAmt": 0.25, "chorusMix": 0.25,
+        "reverbMix": 0.4, "reverbSize": 0.75, "level": 1
+      },
+      "seq": {"arp": 0, "notes": [50, -1, -1, -1, -1, -1, 50, -1, -1, -1, -1, -1, 53, -1, -1, -1], "acc": "x.....x.....x...", "bpm": 118, "swing": 0, "arpMode": 0, "arpRate": 3, "arpOct": 1, "arpGate": 80, "scale": 0, "root": 2}
+    },
+    {
+      "name": "JUNGLE PERC",
+      "note": "SEQ 170: a percussive noise-and-FM knock pattern for jungle and breaks, pitched by the steps; press PLAY",
+      "p": {
+        "octave": 0, "wtPos": 0.3, "ott": 0.35, "ratio": 7, "fmAmount": 0.4, "fmFeedback": 0.3, "opEnv": 1, "attack": 0.001,
+        "decay": 0.09, "sustain": 0, "release": 0.05, "lfoAmount": 0, "cutoff": 3500, "res": 0.4, "drive": 0.45,
+        "mix": 0.12, "delaySync": 2, "feedback": 0, "filterType": 2, "noiseLevel": 0.6, "noiseColor": 0.6,
+        "menvAttack": 0.001, "menvDecay": 0.04, "menvSustain": 0, "menvRelease": 0.03, "menvDest": 0, "menvAmt": 0.4,
+        "reverbMix": 0.12, "reverbSize": 0.25, "level": 1, "mod1Src": 1, "mod1Dest": 9, "mod1Amt": -0.5
+      },
+      "seq": {"arp": 0, "notes": [48, -1, 48, -1, 48, 51, -1, 48, -1, 55, -1, 48, 48, -1, 53, 50], "acc": "x...x..x.x..x...", "bpm": 170, "swing": 8, "arpMode": 0, "arpRate": 3, "arpOct": 1, "arpGate": 80, "scale": 5, "root": 0}
+    },
+    {
+      "name": "HOUSE ARP",
+      "note": "ARP 124: a 1/16 pluck arp up two octaves, latched; tap a chord",
+      "p": {
+        "voices": 1, "octave": 0, "wtPos": 0.9, "ratio": 1, "fmAmount": 0.05, "opEnv": 0.6, "attack": 0.001,
+        "decay": 0.25, "sustain": 0, "release": 0.2, "lfoAmount": 0, "cutoff": 1100, "res": 0.3, "drive": 0.35,
+        "mix": 0.25, "delaySync": 7, "feedback": 1, "unison": 2, "detune": 0.15, "spread": 0.8, "filterType": 1,
+        "keyTrack": 0.4, "menvAttack": 0.001, "menvDecay": 0.2, "menvSustain": 0, "menvRelease": 0.15, "menvDest": 4,
+        "menvAmt": 0.45, "lfo2Shape": 1, "lfo2Sync": 15, "lfo2Dest": 4, "lfo2Amt": 0.2, "reverbMix": 0.25,
+        "reverbSize": 0.5, "ott": 0.45, "level": 1, "mod1Src": 1, "mod1Dest": 1, "mod1Amt": -0.25
+      },
+      "seq": {"arp": 2, "notes": [57, -1, 60, -1, 64, -1, 60, -1, 57, -1, 60, -1, 64, -1, 69, -1], "acc": "x...x...x...x...", "bpm": 124, "swing": 0, "arpMode": 0, "arpRate": 3, "arpOct": 2, "arpGate": 50, "scale": 0, "root": 9}
+    },
+    {
+      "name": "TRANCE ARP",
+      "note": "ARP 138: supersaw plucks up and down in 1/16s over two octaves, latched; tap a chord",
+      "p": {
+        "voices": 1, "octave": 0, "wtPos": 1, "ratio": 1, "fmAmount": 0, "opEnv": 0, "attack": 0.001, "decay": 0.3,
+        "sustain": 0.05, "release": 0.25, "lfoAmount": 0, "cutoff": 1800, "res": 0.25, "drive": 0.3, "mix": 0.25,
+        "delaySync": 7, "feedback": 2, "unison": 3, "detune": 0.35, "spread": 1, "menvAttack": 0.001, "menvDecay": 0.2,
+        "menvSustain": 0, "menvRelease": 0.15, "menvDest": 4, "menvAmt": 0.4, "lfo2Shape": 1, "lfo2Sync": 16,
+        "lfo2Dest": 4, "lfo2Amt": 0.25, "reverbMix": 0.35, "reverbSize": 0.65, "ott": 0.45, "level": 1, "mod1Src": 1,
+        "mod1Dest": 1, "mod1Amt": -0.2
+      },
+      "seq": {"arp": 2, "notes": [57, -1, 60, -1, 64, -1, 69, -1, 64, -1, 60, -1, 57, -1, 64, -1], "acc": "x...x...x...x...", "bpm": 138, "swing": 0, "arpMode": 2, "arpRate": 3, "arpOct": 2, "arpGate": 60, "scale": 0, "root": 9}
+    },
+    {
+      "name": "LIQUID ARP",
+      "note": "ARP 172: a liquid-DnB FM bell arp in 1/8s, up two octaves, a long plate; tap a chord",
+      "p": {
+        "voices": 1, "octave": 0, "wtPos": 0, "ratio": 5, "fmAmount": 0.3, "fmFeedback": 0.05, "opEnv": 1,
+        "attack": 0.002, "decay": 0.6, "sustain": 0, "release": 0.6, "lfoAmount": 0, "cutoff": 9000, "res": 0.05,
+        "drive": 0.05, "mix": 0.25, "delaySync": 9, "feedback": 1, "table": 13, "menvAttack": 0.001, "menvDecay": 0.3,
+        "menvSustain": 0, "menvRelease": 0.2, "menvDest": 1, "menvAmt": 0.25, "lfo2Rate": 0.25, "lfo2Shape": 1,
+        "lfo2Mode": 1, "lfo2Dest": 1, "lfo2Amt": 0.15, "reverbMix": 0.45, "reverbSize": 0.8, "ott": 0.35, "level": 1
+      },
+      "seq": {"arp": 2, "notes": [65, -1, 69, -1, 72, -1, 77, -1, 65, -1, 69, -1, 72, -1, 77, -1], "acc": "x...x...x...x...", "bpm": 172, "swing": 0, "arpMode": 0, "arpRate": 1, "arpOct": 2, "arpGate": 70, "scale": 2, "root": 5}
+    },
+    {
+      "name": "DUB DELAY ARP",
+      "note": "ARP 120: short dub-techno stabs stepping down in 1/8s into a runaway delay; tap a chord",
+      "p": {
+        "voices": 1, "octave": 0, "wtPos": 0.75, "ott": 0.25, "ratio": 1, "fmAmount": 0.1, "opEnv": 0.6, "attack": 0.002,
+        "decay": 0.25, "sustain": 0, "release": 0.3, "lfoAmount": 0, "cutoff": 1300, "res": 0.4, "drive": 0.35,
+        "mix": 0.5, "delaySync": 7, "feedback": 3, "table": 2, "filterType": 1, "lfo2Shape": 0, "lfo2Sync": 15,
+        "lfo2Dest": 4, "lfo2Amt": 0.3, "menvAttack": 0.001, "menvDecay": 0.2, "menvSustain": 0, "menvRelease": 0.15,
+        "menvDest": 1, "menvAmt": 0.2, "chorusMix": 0.25, "reverbMix": 0.35, "reverbSize": 0.7, "level": 1
+      },
+      "seq": {"arp": 2, "notes": [50, -1, -1, -1, 53, -1, -1, -1, 57, -1, -1, -1, 53, -1, -1, -1], "acc": "x...x...x...x...", "bpm": 120, "swing": 0, "arpMode": 1, "arpRate": 1, "arpOct": 1, "arpGate": 40, "scale": 0, "root": 2}
+    },
+    {
+      "name": "ACID RANDOM",
+      "note": "ARP 132: a squelchy acid arp in random 1/16s, resonance high; tap a chord",
+      "p": {
+        "octave": 0, "wtPos": 0.95, "level": 0.6, "ratio": 1, "fmAmount": 0.04, "opEnv": 0.5, "attack": 0.002, "decay": 0.2,
+        "sustain": 0.2, "release": 0.08, "lfoAmount": 0, "cutoff": 500, "res": 0.82, "drive": 0.55, "mix": 0.2,
+        "delaySync": 4, "feedback": 1, "filterType": 1, "filterDrive": 0.3, "keyTrack": 0.4, "menvAttack": 0.001,
+        "menvDecay": 0.15, "menvSustain": 0, "menvRelease": 0.1, "menvDest": 4, "menvAmt": 0.5, "lfo2Shape": 1,
+        "lfo2Sync": 15, "lfo2Dest": 4, "lfo2Amt": 0.2
+      },
+      "seq": {"arp": 2, "notes": [40, -1, 41, -1, 45, -1, 47, -1, 40, -1, 41, -1, 45, -1, 52, -1], "acc": "x...x...x...x...", "bpm": 132, "swing": 0, "arpMode": 3, "arpRate": 3, "arpOct": 2, "arpGate": 50, "scale": 4, "root": 4}
+    },
+    {
+      "name": "CHIPTUNE ARP",
+      "note": "ARP 150: an 8-bit square arp at 1/32 across three octaves, the classic game chord; tap a chord",
+      "p": {
+        "octave": 0, "wtPos": 0.5, "ratio": 1, "fmAmount": 0, "opEnv": 0, "attack": 0.001, "decay": 0.5,
+        "sustain": 0.8, "release": 0.05, "lfoAmount": 0, "cutoff": 18000, "res": 0, "drive": 0, "mix": 0, "table": 1,
+        "lfo2Rate": 0.5, "lfo2Shape": 1, "lfo2Mode": 1, "lfo2Dest": 1, "lfo2Amt": 0.15, "reverbMix": 0.1,
+        "reverbSize": 0.2
+      },
+      "seq": {"arp": 2, "notes": [60, -1, 64, -1, 67, -1, 72, -1, 67, -1, 64, -1, 60, -1, 67, -1], "acc": "x...x...x...x...", "bpm": 150, "swing": 0, "arpMode": 0, "arpRate": 5, "arpOct": 3, "arpGate": 80, "scale": 2, "root": 0}
+    }
+  ]
+}

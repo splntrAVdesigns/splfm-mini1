@@ -8,10 +8,10 @@
 | 2 | LEAD | `bank2.json`, approved (Dec 28); WT POS movement added after |
 | 3 | PAD | `bank3.json`, approved (Dec 28) |
 | 4 | KEYS/PLUCK | `bank4.json`, approved (Dec 28) |
-| 5 | SEQ/ARP | last: its sounds carry a pattern, arp settings and a tempo (patterns in a patch) |
+| 5 | SEQ/ARP | `bank5.json`, in audition: 10 SEQ sounds (PLAY) and 6 ARP sounds (latched), each with its pattern, tempo and arp ("seq") |
 | 6 | FX/ATMOS | `bank6.json`, approved (Dec 28) |
 | 7 | EXPERIMENTAL | `bank7.json`, approved (Dec 28) |
-| 8 | CLASSICS + INIT | `bank8.json`, in audition: the Lab's 5 sounds not in bank 1, reworked, and 11 Init templates (Blang: option B) |
+| 8 | CLASSICS + INIT | `bank8.json`, approved (Dec 28): the Lab's 5 sounds not in bank 1, reworked, and 11 Init templates (Blang: option B) |
 
 ## Workflow
 
@@ -37,3 +37,8 @@
 - Stepped parameters (ratio, table, filterType, the syncs, menvDest…) are whole numbers: the index of the choice.
 - Globals are never part of a sound: bpm, swing, arpMode, arpRate, arpOct, arpGate, midiCh, scale, root, sync.
 - Names: up to 15 ASCII characters, unique across the library, in capitals as the FM-1 shows them.
+- A SEQ/ARP sound (bank 5) also has `"seq"`, its pattern block (app/docs/SYSEX.md): `notes` (16 MIDI notes, -1 a
+  rest), `acc` (16 of `x` accented / `.`), `bpm`, `swing` (%), `arp` (0: a SEQ sound, the pattern plays with PLAY;
+  1 on, 2 latch: an ARP sound, hold or tap a chord), `arpMode`, `arpRate`, `arpOct`, `arpGate` (%), and `scale` and
+  `root`, the key the pattern is in: every note must be one of that key's 8 (some octave), as the Lab's pads play it.
+  Loading the sound puts all of it back.
