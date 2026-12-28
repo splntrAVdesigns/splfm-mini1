@@ -123,7 +123,7 @@ static char user_name[NUSER][PV2_NAME];  /* each slot's name ("": empty) */
 /* the pattern block (SQB_LEN bytes; the same in SysEx and the Lab's links): [0] bit 0 present, bits 1-2 the arp
  * (0 off, 1 on, 2 latch); [1] the pattern's length 1..16; [2..3] its accents (bit i: step i), lo, hi; [4..19] each
  * step's note (-1: a rest); [20] BPM 40..240; [21] swing 0..50 (%); [22] arp mode (bits 0-1), rate (2-4), octaves - 1
- * (5-6); [23] arp gate 5..100 (%); [24] scale 0..5; [25] root 0..11 */
+ * (5-6); [23] arp gate 5..100 (%); [24] scale 0..5, [25] root 0..11: the key the pattern is in (not applied) */
 #define SQB_LEN 26u
 typedef struct {
     uint8_t b[SQB_LEN];
@@ -720,7 +720,8 @@ static uint32_t preset_step(uint32_t from, int32_t e)
     return order[(uint32_t)(((int32_t)at + e % (int32_t)n + (int32_t)n) % (int32_t)n)];
 }
 /* the pattern block (sqb_t): SAVE takes one while the pattern plays or the arp is on, so a SEQ/ARP sound keeps its
- * pattern, tempo and arp; loading one puts them back (the engine, the settings: SAVE lit, the pages) */
+ * pattern, tempo and arp; loading one puts them back (the engine, the settings: SAVE lit, the pages). Its scale and
+ * root are the key the pattern is in (the Lab lays it on its pads by them): the FM-1's own scale lock is kept. */
 static void sq_capture(sqb_t *q)
 {
     uint32_t i;
@@ -739,8 +740,8 @@ static void sq_capture(sqb_t *q)
 }
 static void sq_apply(const sqb_t *q)
 {
-    static const uint8_t G[8] = {SPLFM_BPM, SPLFM_SWING, SPLFM_ARP_MODE, SPLFM_ARP_RATE, SPLFM_ARP_OCT,
-                                 SPLFM_ARP_GATE, SPLFM_SCALE, SPLFM_ROOT};
+    static const uint8_t G[6] = {SPLFM_BPM, SPLFM_SWING, SPLFM_ARP_MODE, SPLFM_ARP_RATE, SPLFM_ARP_OCT,
+                                 SPLFM_ARP_GATE};
     uint32_t i, rate = q->b[22] >> 2 & 7u;
     if (!(q->b[0] & 1u))
         return;
@@ -754,10 +755,8 @@ static void sq_apply(const sqb_t *q)
     set.arp_rate = (uint8_t)(rate > 5u ? 5u : rate);
     set.arp_oct = (uint8_t)((q->b[22] >> 5 & 3u) + 1u);
     set.arp_gate = (uint8_t)(q->b[23] < 5u ? 5u : q->b[23] > 100u ? 100u : q->b[23]);
-    set.scale = (uint8_t)(q->b[24] > 5u ? 5u : q->b[24]);
-    set.root = (uint8_t)(q->b[25] > 11u ? 11u : q->b[25]);
     set_dirty = 1;
-    for (i = 0; i < 8u; i++)
+    for (i = 0; i < 6u; i++)
         ev_post_param(G[i], global_get(G[i])), pg.p[G[i]] = global_get(G[i]);
     for (i = 0; i < SPLFM_STEPS; i++)
         ev_post(SEV_STEP, i | (set.seq_acc >> i & 1u) << 8, (uint32_t)(set.seq_note[i] + 1));

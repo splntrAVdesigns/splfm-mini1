@@ -62,8 +62,11 @@ with a block puts all of it back; a patch without one leaves the pattern, tempo 
 | 21 | swing, 0–50 (%) |
 | 22 | arp mode (bits 0–1: UP, DOWN, UP-DN, RAND), rate (bits 2–4: 1/4, 1/8, 1/8T, 1/16, 1/16T, 1/32), octaves − 1 (bits 5–6) |
 | 23 | arp gate, 5–100 (%) |
-| 24 | scale, 0–5 (MIN, PENT, MAJ, DOR, PHR, CHROM) |
-| 25 | root, 0–11 (C … B) |
+| 24 | the key the pattern is in: scale, 0–5 (MIN, PENT, MAJ, DOR, PHR, CHROM) |
+| 25 | and root, 0–11 (C … B) |
+
+Bytes 24–25 are the key the pattern is in, for the Lab, which lays the pattern on its pads by them. The FM-1 writes
+its own scale and root there, and loading a block doesn't change its scale lock.
 
 The user banks keep the same 26 bytes with each slot (bank format `SPB3`; banks saved as `SPB2` before it load
 without blocks).
