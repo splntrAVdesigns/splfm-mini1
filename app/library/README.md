@@ -7,9 +7,9 @@
 | 1 | BASS | `bank1.json`, approved (Dec 28) |
 | 2 | LEAD | `bank2.json`, approved (Dec 28); WT POS movement added after |
 | 3 | PAD | `bank3.json`, approved (Dec 28) |
-| 4 | KEYS/PLUCK | `bank4.json`, in audition |
+| 4 | KEYS/PLUCK | `bank4.json`, approved (Dec 28) |
 | 5 | SEQ/ARP | last: its sounds carry a pattern, arp settings and a tempo (patterns in a patch) |
-| 6 | FX/ATMOS | to do |
+| 6 | FX/ATMOS | `bank6.json`, in audition |
 | 7 | EXPERIMENTAL | to do |
 | 8 | CLASSICS + INIT | the Lab's 10 presets, reworked, and 6 Init templates |
 
