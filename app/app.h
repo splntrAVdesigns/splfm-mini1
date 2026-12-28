@@ -14,6 +14,10 @@
 void app_splash(void);
 #define APP_BLOCK 256u                   /* frames per audio block: 5.8 ms at 44.1 kHz */
 #define APP_TOUCH                        /* velocity and pressure from the keys (lib/touch.h) */
+#define APP_SYSEX                        /* app_sysex: the Lab's and librarians' SysEx (app/sysex.c, docs/SYSEX.md) */
+int app_sysex(const uint8_t *p, uint32_t n);
+#define FM1B_ERASE_SLICED 1              /* a flash erase in ~1 ms windows, the sound playing between them (a save does
+                                          * not pause the sound; plat_flash_held counts a part that can't) */
 #define APP_TICK                         /* app_tick: MIDI clock out to Bluetooth */
 void app_tick(void);
 #define APP_TICK_FAST                    /* app_tick_fast: MIDI clock out, on time (10 kHz) */
