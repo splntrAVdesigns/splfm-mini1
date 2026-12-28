@@ -8,7 +8,10 @@
  *
  * To the FM-1:  01 HELLO · 02 GET EDIT · 03 GET SLOT s · 04 GET NAMES b · 10 PUT EDIT patch · 11 PUT SLOT patch ·
  *               12 RENAME s name · 13 CLEAR s · 14 SELECT p
- * From it:      41 HELLO (proto, parameters, slots, version) · 42 PATCH · 44 NAMES b 16 names · 7E ACK cmd status
+ * From it:      41 HELLO (proto, parameters, slots, version) · 42 PATCH · 44 NAMES b 16 names · 7E ACK cmd status ·
+ *               43 CHANGED p: unasked, once a HELLO has come, when the sound playing changed on the FM-1 (a preset, a
+ *               knob, the pattern or the arp) and then held still for 200 ms: the Lab follows with GET EDIT. Changes a
+ *               frame made (PUT EDIT, SELECT, ...) send none
  *
  * s: a slot 0..127 as two 7-bit bytes (lo, hi); 0x7F 0x7F the sound playing ("edit"). p: a preset, set.preset's
  * numbers (0..NPRE-1 the factory's, 128..255 the user's) as lo, hi. A name: 15 bytes of ASCII 0x20..0x7E (0: the end).
@@ -24,7 +27,7 @@
 #define SX_PROTO 2u
 enum { SX_HELLO = 0x01, SX_GET_EDIT = 0x02, SX_GET_SLOT = 0x03, SX_GET_NAMES = 0x04, SX_PUT_EDIT = 0x10,
        SX_PUT_SLOT = 0x11, SX_RENAME = 0x12, SX_CLEAR = 0x13, SX_SELECT = 0x14,
-       SX_R_HELLO = 0x41, SX_R_PATCH = 0x42, SX_R_NAMES = 0x44, SX_ACK = 0x7E };
+       SX_R_HELLO = 0x41, SX_R_PATCH = 0x42, SX_R_CHANGED = 0x43, SX_R_NAMES = 0x44, SX_ACK = 0x7E };
 enum { SX_OK, SX_BAD, SX_EMPTY, SX_FLASH, SX_RANGE, SX_NEWER };
 #define SX_EDIT 0x3FFFu                  /* the slot number for the sound playing (0x7F 0x7F) */
 #define SX_NAME 15u
@@ -32,6 +35,8 @@ enum { SX_OK, SX_BAD, SX_EMPTY, SX_FLASH, SX_RANGE, SX_NEWER };
 
 static uint8_t sx_out[SX_MAX];
 static uint32_t sx_n;
+static uint8_t sx_linked;                /* a HELLO has come: the FM-1 says CHANGED (sx_poll) */
+static uint8_t sx_quiet;                 /* a frame changed the sound: the next look takes it as said */
 
 static void sx_begin(uint32_t cmd)
 {
@@ -146,6 +151,45 @@ static void edit_play(const float *v, const char *name, const sqb_t *sq)
     ui.redraw = 1;
 }
 
+/* the sound playing's signature (the pages' values, the preset, the arp, the pattern and the tempo): a change of it
+ * is what CHANGED says */
+static uint32_t sx_sig(void)
+{
+    uint32_t h = 2166136261u, i, k;
+    for (i = 0; i < SPLFM_NPARAM; i++) {
+        union { float f; uint32_t u; } c;
+        c.f = pg.p[i];
+        for (k = 0; k < 4u; k++)
+            h = (h ^ (c.u >> (8u * k) & 0xFFu)) * 16777619u;
+    }
+    h = (h ^ set.preset) * 16777619u, h = (h ^ ui.arp) * 16777619u, h = (h ^ set.bpm) * 16777619u;
+    h = (h ^ set.seq_len) * 16777619u, h = (h ^ set.seq_acc) * 16777619u;
+    for (i = 0; i < SPLFM_STEPS; i++)
+        h = (h ^ (uint8_t)set.seq_note[i]) * 16777619u;
+    return h;
+}
+static void sx_poll(uint32_t now)        /* main loop, each frame: CHANGED once a change has held still 200 ms */
+{
+    static uint32_t sent, seen, at;
+    uint32_t h;
+    if (!sx_linked)
+        return;
+    h = sx_sig();
+    if (sx_quiet) {
+        sx_quiet = 0;
+        sent = seen = h;
+        return;
+    }
+    if (h != seen)
+        seen = h, at = now;
+    else if (h != sent && now - at >= 200u) {
+        sent = h;
+        sx_begin(SX_R_CHANGED);
+        sx_14(set.preset);
+        sx_send();
+    }
+}
+
 int app_sysex(const uint8_t *p, uint32_t n)   /* main loop: a frame from USB (between F0 and F7) */
 {
     uint32_t cmd, i, cs = 0, slot;
@@ -168,6 +212,7 @@ int app_sysex(const uint8_t *p, uint32_t n)   /* main loop: a frame from USB (be
     slot = n >= 2u ? (d[0] | (uint32_t)d[1] << 7) : 0u;
     switch (cmd) {
     case SX_HELLO: {
+        sx_linked = 1;
         static const char V[] =
 #ifdef APP_VERSION
             APP_VERSION;
@@ -225,6 +270,7 @@ int app_sysex(const uint8_t *p, uint32_t n)   /* main loop: a frame from USB (be
         }
         if (cmd == SX_PUT_EDIT) {
             edit_play(v, name[0] ? name : preset_name(set.preset), &sq);
+            sx_quiet = 1;                /* (a change the Lab made: it knows; no CHANGED for it) */
             app_say("FROM THE LAB", "");
             sx_ack(cmd, SX_OK);
             return 1;
@@ -239,7 +285,7 @@ int app_sysex(const uint8_t *p, uint32_t n)   /* main loop: a frame from USB (be
             int r = user_save((uint32_t)s, name, v, &sq);
             sx_ack(cmd, r == 0 ? SX_OK : r == -1 ? SX_NEWER : SX_FLASH);
             if (r == 0 && set.preset == USER_BASE + (uint32_t)s)   /* the slot playing: it plays the new patch */
-                preset_select(set.preset);
+                preset_select(set.preset), sx_quiet = 1;
             ui.redraw = 1;
         }
         return 1;
@@ -276,6 +322,7 @@ int app_sysex(const uint8_t *p, uint32_t n)   /* main loop: a frame from USB (be
         if (r == 0 && set.preset == USER_BASE + slot) {   /* the slot playing: the first factory preset */
             ui.redraw = 1;
             preset_select(0);
+            sx_quiet = 1;
         }
         ui.redraw = 1;
         return 1;
@@ -286,6 +333,7 @@ int app_sysex(const uint8_t *p, uint32_t n)   /* main loop: a frame from USB (be
             return 1;
         }
         preset_select(slot);
+        sx_quiet = 1;
         sx_ack(cmd, SX_OK);
         return 1;
     }

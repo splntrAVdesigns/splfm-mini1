@@ -94,6 +94,7 @@ base64url, a block appended as `01` and its 26 bytes as they are).
 |---|---|---|
 | `41` | HELLO | protocol (2), parameter count, user slots (128), the preset in use, the version (ASCII, to the end) |
 | `42` | PATCH | a patch |
+| `43` | CHANGED | the preset in use (2 bytes): unasked, once a HELLO has come, when the sound playing changed on the FM-1 itself (a preset, a knob, the pattern or the arp) and then held still for 200 ms. The Lab follows with GET EDIT. Changes a frame made (PUT EDIT, SELECT, …) send none. |
 | `44` | NAMES | bank, then 16 names |
 | `7E` | ACK | the command, a status |
 

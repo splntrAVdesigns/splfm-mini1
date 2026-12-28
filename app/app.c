@@ -1036,6 +1036,7 @@ void app_frame(void)
     }
     input();
     speak();
+    sx_poll(now);                            /* (SysEx: CHANGED for the Lab, when it follows) */
     for (i = 0; i < NE; i++)                 /* an encoder's light goes out */
         if (ui.turned_at[i] && now - ui.turned_at[i] < 400u && now > lit_until)
             lit_until = ui.turned_at[i] + 300u;

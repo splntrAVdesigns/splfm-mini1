@@ -110,3 +110,9 @@ sysex F0 7D 53 46 02 11 05 00 58 00 00 00 00 00 00 00 00 00 00 00 00 00 00 5F 00
 expect_sysex F0 7D 53 46 02 7E 11 01 10 F7
 expect user6 0
 sysex_out
+# CHANGED: the sound changed on the FM-1 (PRESET turned), held still 200 ms: the Lab is told (it follows)
+sysex_out
+turn PRESET 1
+wait 400
+expect preset 0
+expect_sysex F0 7D 53 46 02 43 00 00 43 F7
