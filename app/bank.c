@@ -146,6 +146,29 @@ static int user_save(uint32_t u, const char *name, const float *v)
     return 0;
 }
 
+/* user slot u emptied: 0 done, < 0 not (as user_save) */
+static int user_clear(uint32_t u)
+{
+    uint32_t b = u / BANK_SLOTS;
+    int r = bank_read(b);
+    if (r < 0)
+        return -1;
+    if (r > 0)
+        bank_unpack();
+    {
+        pv2_t *p = &bank_buf.s[u % BANK_SLOTS];
+        uint32_t i;
+        for (i = 0; i < PV2_NAME; i++)
+            p->name[i] = 0;
+        for (i = 0; i < SPLFM_NPARAM; i++)
+            p->q[i] = 0;
+    }
+    if (plat_store_save(OBJ_BANK0 + b, &bank_buf, sizeof bank_buf) != 0)
+        return -2;
+    user_name[u][0] = 0;
+    return 0;
+}
+
 /* a name for a patch saved from `from` into slot u: the same (saved over itself), else the name with the next free
  * number ("REESE GROWL 2") when another slot has it */
 static void user_name_for(const char *from, uint32_t u, char *out)

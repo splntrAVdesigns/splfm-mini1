@@ -136,7 +136,7 @@ static splfm_t syn;                      /* the audio interrupt's alone, but at 
 #ifndef RING_PUBLISH
 #define RING_PUBLISH() __asm__ volatile("" ::: "memory")
 #endif
-enum { SEV_ON, SEV_OFF, SEV_ALL, SEV_PRESET, SEV_PARAM, SEV_ARP, SEV_SEQ, SEV_STEP, SEV_LEN };
+enum { SEV_ON, SEV_OFF, SEV_ALL, SEV_PRESET, SEV_PARAM, SEV_ARP, SEV_SEQ, SEV_STEP, SEV_LEN, SEV_PATCH };
 #define NEV 64u
 static volatile uint32_t ev_q[NEV], ev_w, ev_r;
 static volatile float ev_v[NEV];         /* a parameter's value (SEV_PARAM) */
@@ -232,6 +232,13 @@ static void ev_drain(void)                   /* audio interrupt: the main loop's
             }
             break;
         case SEV_ARP: splfm_arp(&syn, (int32_t)a); break;
+        case SEV_PATCH: {                /* a sound to play (SysEx PUT EDIT): user buffer b; the globals stay */
+            uint32_t g;
+            splfm_patch(&syn, user_v[b & 3u]);
+            for (g = 0; g < NGLOB; g++)
+                splfm_set(&syn, GLOBALS[g], global_get(GLOBALS[g]));
+            break;
+        }
         case SEV_SEQ:
             if (set.sync == 1u && !a != !syn.sq.on) {   /* OUT: Start before the first tick, or Stop */
                 if (a)
@@ -687,6 +694,8 @@ static void dsp_update(void)
 #include "ui.c"
 
 /* ------------------------------------------------------------ presets --- */
+static char edit_name[PV2_NAME];         /* the name of a sound the computer sent to play (SysEx PUT EDIT): "" none */
+static const char *edit_name_now(void) { return edit_name[0] ? edit_name : preset_name(set.preset); }
 /* the presets as PRESET steps through them: the factory's, then the user slots that hold a patch, round */
 static uint32_t preset_step(uint32_t from, int32_t e)
 {
@@ -715,6 +724,7 @@ static void preset_select(uint32_t i)    /* a preset (a user slot: read from the
     }
     set.preset = (uint8_t)i;
     set_dirty = 1;
+    edit_name[0] = 0;
     ev_post(SEV_PRESET, i, buf);
     upper(preset_name(i), name);
     patch_from_preset();
@@ -755,7 +765,7 @@ static void save_commit(void)
     uint32_t i, u = ui.save_slot;
     for (i = 0; i < SPLFM_NPARAM; i++)   /* the patch as the pages have it (the global settings: theirs, not saved) */
         v[i] = is_global(i) ? SPLFM_PARAMS[i].def : pg.p[i];
-    user_name_for(preset_name(set.preset), u, name);
+    user_name_for(edit_name_now(), u, name);
     ui.save_mode = 0;
     if (user_save(u, name, v) != 0) {
         app_say("SAVE", "FAILED");
@@ -769,6 +779,7 @@ static void save_commit(void)
     }
     set.preset = (uint8_t)(USER_BASE + u);
     set_dirty = 1;
+    edit_name[0] = 0;
     t[0] = 0;
     text_cat(t, "SAVED ");
     {
@@ -782,6 +793,8 @@ static void save_commit(void)
 }
 
 static uint32_t midi_out_ch(void) { return set.midi_ch ? set.midi_ch - 1u : 0u; }   /* (OMNI sends on 1) */
+
+#include "sysex.c"                       /* SysEx: the Lab and librarians, the sound playing and the user slots */
 
 static uint32_t key_lit(int32_t note)       /* the key a note sounds on, at this octave (none: 0) */
 {

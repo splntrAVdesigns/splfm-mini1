@@ -3,7 +3,8 @@
 # Builds splfm-core as WebAssembly for the SPLNTR Lab (web/splfm_wasm.c): clang's wasm32 target and wasm-ld, no
 # Emscripten, no libc, no imports. Writes the module and its provenance (this repo's commit, the compiler, SHA-256).
 #   tools/build_wasm.sh [OUT_DIR]        (default app/build/wasm)
-#   then copy OUT_DIR/splfm-core.wasm and splfm-core.json to splntr-web's public/lab/
+#   then copy OUT_DIR/splfm-core.wasm and splfm-core.json to splntr-web's public/lab/, and OUT_DIR/core-params.json
+#   (the parameter table: splfm patch v2's order and ranges, tools/params_json.c) to its src/lib/lab/splfm/
 set -eu
 cd "$(dirname "$0")/.."
 OUT="${1:-app/build/wasm}"
@@ -29,4 +30,8 @@ cat > "$OUT/splfm-core.json" <<EOF
   "bytes": $(wc -c < "$OUT/splfm-core.wasm")
 }
 EOF
+"${CC:-cc}" -std=c99 -Iapp/core -Ibase/include tools/params_json.c app/core/splfm_core.c app/core/splfm_presets.c -lm \
+    -o "$OUT/params_json"
+"$OUT/params_json" > "$OUT/core-params.json"
+rm -f "$OUT/params_json"
 echo "wrote $OUT/splfm-core.wasm ($(wc -c < "$OUT/splfm-core.wasm") B, sha256 $SHA)"
