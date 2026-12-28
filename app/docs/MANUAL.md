@@ -45,16 +45,21 @@ SPLFM-MINI1 wordmark. The keys play over it, and any button or knob ends it. The
 The **pages** are the Lab's five tabs. Each has the Lab's display on top, the four knobs K1 to K4 under it, and the
 page's two switches on SELECT and ALGO.
 
+**Moving around:** **SEL** steps through the five modules, OSC → FM → ENV → LFO → FX and round to OSC (from the Play
+view, GLO, SEQ or BANKS it opens OSC). **EDIT** steps through the open module's own pages and wraps to its first: OSC →
+VOICE → SUB, ENV → MOD ENV, LFO → LFO 2 → MATRIX, FX → FILTER → SPACE (FM has one page). **HOME** leaves for the Play
+view. ENV, LFO and FX still open their pages directly too.
+
 | Page | Button | Display | K1 – K4 | SELECT · ALGO |
 | --- | --- | --- | --- | --- |
-| OSC | EDIT | The table's frames, the frame WT POS picks lit in front (warped as it sounds) | WT pos, semi, fine, level | Table · warp |
-| FM | SEL | The modulator (dotted) bending the carrier | Ratio, amount, feedback, op env | Glide mode · glide time |
+| OSC | EDIT, or SEL | The table's frames, the frame WT POS picks lit in front (warped as it sounds) | WT pos, semi, fine, level | Table · warp |
+| FM | SEL from OSC | The modulator (dotted) bending the carrier | Ratio, amount, feedback, op env | Glide mode · glide time |
 | ENV | ENV | The amp envelope's curve | Attack, decay, sustain, release | Retrigger · – |
 | LFO | LFO | The LFO's waveform, a dot moving at its rate, and its note value when synced | Rate, amount, sync, BPM | Destination · shape |
 | LFO 2 | LFO twice | LFO 2's waveform and where it is (the latest note's, in RETRIG), its note value when synced, and its route | Rate, sync, shape, mode | Target · amount |
 | FX | FX | The X/Y pad (drive across, delay mix up) and the filter's curve | Cutoff, res, drive (X), delay mix (Y) | Delay time · feedback |
-| VOICE | EDIT twice | The voices, lit with their notes while they sound, and the unison copies across the stereo field | Unison, detune, spread, warp amount | Mode (MONO, POLY 4, ECO 8) · octave |
-| SUB | EDIT three times | The sub's wave under the note's, and the noise, brighter or darker with its color | Sub level, noise level, noise color, key tracking | Sub octave (−1, −2) · sub wave (sine, square) |
+| VOICE | EDIT on OSC | The voices, lit with their notes while they sound, and the unison copies across the stereo field | Unison, detune, spread, warp amount | Mode (MONO, POLY 4, ECO 8) · octave |
+| SUB | EDIT on VOICE | The sub's wave under the note's, and the noise, brighter or darker with its color | Sub level, noise level, noise color, key tracking | Sub octave (−1, −2) · sub wave (sine, square) |
 | MOD ENV | ENV twice | The MOD ENV's curve (upside down for a negative amount) and where it goes | Attack, decay, sustain, release | Target · amount |
 | MATRIX | LFO three times | The 8 slots: source > target, and each amount as a bar from the middle; the slot on the knobs is framed | The slot's source, target, amount · – | Slot · – |
 | SPACE | FX three times | The reverb's tail to scale (its height the mix, its length the size, the chorus's sway on it), OTT's three bands' gains live, and the delay's note value when synced | Chorus, reverb, size, OTT | Delay sync · chorus rate |
@@ -182,7 +187,9 @@ CPU, the share of its time the sound takes.
 | ARP | The arp: OFF, ON (lit), LATCH (half-lit). |
 | SEQ | The SEQ page (again: the Play view). |
 | PLAY | Starts and stops the sequencer, on any page. Lit green while it plays (red during step entry). |
-| EDIT · SEL · ENV · LFO · FX | Open the OSC, FM, ENV, LFO and FX pages. Press the open page's button again for the Play view; EDIT goes OSC, VOICE, SUB, then the Play view; FX goes FX, FILTER, SPACE, then the Play view; ENV goes ENV, MOD ENV; LFO goes LFO, LFO 2, MATRIX. |
+| SEL | The next module: OSC → FM → ENV → LFO → FX → OSC (from a page that isn't a module's, OSC). |
+| EDIT | The open module's next page, wrapping: OSC → VOICE → SUB, ENV → MOD ENV, LFO → LFO 2 → MATRIX, FX → FILTER → SPACE (from a page that isn't a module's, OSC). |
+| ENV · LFO · FX | Open the ENV, LFO and FX pages. Again: ENV goes ENV, MOD ENV; LFO goes LFO, LFO 2, MATRIX; FX goes FX, FILTER, SPACE; then the Play view. |
 | HOME | The Play view, and from it back to the last page. |
 | K1 – K4 | The page's four knobs. On the Play view they're the last page's, and the value shows by the note. |
 | SELECT · ALGO | The page's two switches. On the Play view, SELECT shows the scope and bars, the scope, or the bars, and ALGO picks the displays' colors (below). |
