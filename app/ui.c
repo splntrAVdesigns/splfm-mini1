@@ -163,7 +163,7 @@ static void patch_from_preset(void)
 {
     uint32_t i;
     for (i = 0; i < SPLFM_NPARAM; i++)
-        pg.p[i] = is_global(i) ? global_get(i) : preset_at(set.preset)->v[i];
+        pg.p[i] = is_global(i) ? global_get(i) : preset_v(set.preset)[i];
 }
 
 /* -------------------------------------------------------------- the values --- */
@@ -482,14 +482,22 @@ static void ui_ring(int32_t cx, int32_t cy, float frac, int lit)   /* a knob: it
     }
 }
 
-static void preset_tag(char *t)          /* "09 REESE GROWL" */
+static void preset_num(char *t)          /* "09" (a factory preset), "U1-03" (a user slot) */
 {
-    char name[24];
+    if (set.preset >= USER_BASE) {
+        user_tag(set.preset - USER_BASE, t);
+        return;
+    }
     t[0] = (char)('0' + (set.preset + 1u) / 10u);
     t[1] = (char)('0' + (set.preset + 1u) % 10u);
-    t[2] = ' ';
-    t[3] = 0;
-    upper(preset_at(set.preset)->name, name);
+    t[2] = 0;
+}
+static void preset_tag(char *t)          /* "09 REESE GROWL", "U1-03 REESE GROWL 2" */
+{
+    char name[24];
+    preset_num(t);
+    text_cat(t, " ");
+    upper(preset_name(set.preset), name);
     text_cat(t, name);
 }
 
@@ -498,7 +506,19 @@ static void draw_header(uint32_t now)
 {
     char t[32];
     cv_begin(240, 20, C_BG);
-    if (now < ui.msg_until) {
+    if (ui.save_mode) {                  /* the save screen: the slot and what is in it, for as long as it is open */
+        char n[24];
+        int32_t x;
+        cv_rect(0, 0, 240, 20, C_LITBG);
+        x = cv_text(8, 2, &FONT_B, "SAVE TO", C_TXT);
+        user_tag(ui.save_slot, n);
+        x = cv_text(x + 8, 2, &FONT_B, n, C_CYAN);
+        if (user_used(ui.save_slot))
+            upper(user_name[ui.save_slot], n);
+        else
+            n[0] = 0, text_cat(n, "EMPTY");
+        cv_text(x + 8, 2, &FONT_B, n, user_used(ui.save_slot) ? C_TXT : C_LBL2);
+    } else if (now < ui.msg_until) {
         int32_t x = cv_text(8, 2, &FONT_B, ui.msg[0], C_TXT);
         cv_text(x + 8, 2, &FONT_B, ui.msg[1], C_CYAN);
     } else if (pg.page == PG_PLAY) {
@@ -506,15 +526,19 @@ static void draw_header(uint32_t now)
         cv_rect(8, 3, w, 14, C_CYAN);
         cv_text(13, 2, &FONT_XS, "PLAY", C_BG);
         t[0] = 0;
-        text_cat(t, "PRESET ");
-        t[7] = (char)('0' + (set.preset + 1u) / 10u);
-        t[8] = (char)('0' + (set.preset + 1u) % 10u);
-        t[9] = 0;
         {
             char n[8];
-            text_cat(t, " / ");
-            int_text((int32_t)NPRE, n);
+            preset_num(n);
+            if (set.preset >= USER_BASE)  /* "USER U1-03" */
+                text_cat(t, "USER ");
+            else
+                text_cat(t, "PRESET ");
             text_cat(t, n);
+            if (set.preset < USER_BASE) {
+                text_cat(t, " / ");
+                int_text((int32_t)NPRE, n);
+                text_cat(t, n);
+            }
         }
         x = 232 - text_w(&FONT_XS, t);
         cv_text(x, 2, &FONT_XS, t, C_LBL);
@@ -1129,6 +1153,10 @@ static void ui_footer(int32_t y, int left_preset)
     char t[40], v[12];
     uint32_t pct = plat_master() * 100u / 4096u;
     t[0] = 0;
+    if (ui.save_mode) {                  /* the save screen: how it works */
+        cv_text(8, y, &FONT_XS, "PRESET: SLOT   SAVE: SAVE IT   OTHER: CANCEL", C_CYAN);
+        return;
+    }
     if (pg.detail) {                     /* GLO: where the CPU goes (voice, fx, limiter) */
         static const char *const N[DSP_N] = {"VC ", " FX ", " LM "};
         uint32_t i;
@@ -1138,14 +1166,14 @@ static void ui_footer(int32_t y, int left_preset)
             text_cat(t, v);
         }
     } else if (left_preset) {
-        text_cat(t, "PRESET ");
-        v[0] = (char)('0' + (set.preset + 1u) / 10u);
-        v[1] = (char)('0' + (set.preset + 1u) % 10u);
-        v[2] = 0;
+        text_cat(t, set.preset >= USER_BASE ? "USER " : "PRESET ");
+        preset_num(v);
         text_cat(t, v);
-        text_cat(t, " / ");
-        int_text((int32_t)NPRE, v);
-        text_cat(t, v);
+        if (set.preset < USER_BASE) {
+            text_cat(t, " / ");
+            int_text((int32_t)NPRE, v);
+            text_cat(t, v);
+        }
         if (ui.arp)
             text_cat(t, ui.arp == 2u ? "  LATCH" : "  ARP");
         if (ui.seq_rec)
@@ -1354,7 +1382,7 @@ static void draw_play_name(void)
     char t[40], v[8];
     int32_t note = sounding;
     cv_begin(240, 52, C_BG);
-    upper(preset_at(set.preset)->name, t);
+    upper(preset_name(set.preset), t);
     cv_text(8, 0, &FONT_L, t, C_TXT);
     t[0] = 0;
     text_cat(t, "NOTE ");

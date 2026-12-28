@@ -185,3 +185,12 @@ shot screen-seq-rec.png
 tap REC
 tap SEQ
 wait 30
+tap EDIT
+wait 30
+press SAVE
+wait 700
+release SAVE
+wait 60
+shot screen-save.png
+tap HOME
+wait 30
