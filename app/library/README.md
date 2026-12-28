@@ -4,8 +4,8 @@
 
 | Bank | Title | Status |
 |---|---|---|
-| 1 | BASS | `bank1.json`, in audition |
-| 2 | LEAD | to do |
+| 1 | BASS | `bank1.json`, approved (Dec 28) |
+| 2 | LEAD | `bank2.json`, in audition |
 | 3 | PAD | to do |
 | 4 | KEYS/PLUCK | to do |
 | 5 | SEQ/ARP | last: its sounds carry a pattern, arp settings and a tempo (patterns in a patch) |
