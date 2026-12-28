@@ -1,0 +1,38 @@
+# SPLFM-MINI1 factory library
+
+128 sounds, 8 banks of 16 (F3 part 3, decided Dec 27–28, 2026):
+
+| Bank | Title | Status |
+|---|---|---|
+| 1 | BASS | `bank1.json`, in audition |
+| 2 | LEAD | to do |
+| 3 | PAD | to do |
+| 4 | KEYS/PLUCK | to do |
+| 5 | SEQ/ARP | last: its sounds carry a pattern, arp settings and a tempo (patterns in a patch) |
+| 6 | FX/ATMOS | to do |
+| 7 | EXPERIMENTAL | to do |
+| 8 | CLASSICS + INIT | the Lab's 10 presets, reworked, and 6 Init templates |
+
+## Workflow
+
+1. A bank is designed here as `bankN.json` and checked by `tests/library/check.mjs` (part of `tests/run_tests.sh`):
+   valid ids and ranges, names, and a render through the core's WebAssembly build (the FM-1's code, FX and
+   limiter included) that must be finite, not silent, off the limiter, and within 6 dB of the bank's other sounds.
+2. The site copies the bank into the Lab (`npm run sync:splfm-lib` in splntr-web), where it is auditioned in the
+   preset menu's bank tabs. The Lab's C engine plays the FM-1's whole FX chain, so it sounds as the FM-1 will.
+3. Notes from the audition are tuned here; the bank is merged.
+4. When all 8 banks are approved, the firmware takes the library (one table in splfm patch v2, ~26 KB of flash),
+   PRESET shows `B1·03 ACID LINE`, and the old factory numbers map to the new ones.
+
+## Format
+
+```json
+{ "bank": 1, "title": "BASS", "presets": [
+  { "name": "ACID LINE", "note": "what it is, for the audition", "p": { "cutoff": 320, "res": 0.78 } } ] }
+```
+
+- `p` holds only the values that differ from the core's defaults, by parameter id (`SPLFM_PARAMS` in
+  `app/core/splfm_core.c`; `tools/params_json.c` prints the table). Everything else is the default.
+- Stepped parameters (ratio, table, filterType, the syncs, menvDest…) are whole numbers: the index of the choice.
+- Globals are never part of a sound: bpm, swing, arpMode, arpRate, arpOct, arpGate, midiCh, scale, root, sync.
+- Names: up to 15 ASCII characters, unique across the library, in capitals as the FM-1 shows them.
