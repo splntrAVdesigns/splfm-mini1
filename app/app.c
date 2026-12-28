@@ -376,6 +376,52 @@ void app_tick(void)                      /* 1 kHz: OUT's messages to Bluetooth (
         plat_midi_send(0xFC0Fu, TO_BLE);
 }
 
+static uint32_t midi_out_ch(void) { return set.midi_ch ? set.midi_ch - 1u : 0u; }   /* (OMNI sends on 1) */
+
+/* Linked to the Lab (a HELLO came, sysex.c), the arp's and the sequencer's notes go to USB too, as the keys' do, so
+ * the Lab plays what the FM-1 plays: one player (the FM-1's), heard on both. Read from the engine after each block
+ * of the render: a new arp note (its count moved), a sequencer note started or ended. An 8th of a block late at most
+ * (the render's 2.9 ms blocks; out at the next 2 kHz poll). Room kept for the note-offs owed. The render */
+static uint8_t sx_linked;                /* a HELLO has come: the FM-1 says CHANGED and PLAYING, sends its notes */
+static int32_t go_arp = -1, go_seq = -1; /* the arp's and the sequencer's notes sent and not yet ended (-1: none) */
+static uint32_t go_count;                /* the arp's count when its note was sent */
+static void go_send(int32_t note, uint32_t vel)   /* vel 0: the note's off */
+{
+    uint32_t ch = midi_out_ch();
+    if (vel && plat_midi_out_room(TO_USB) < 3u)
+        return;
+    plat_midi_send(vel ? 0x09u | (0x90u | ch) << 8 | (uint32_t)note << 16 | vel << 24 :
+                         0x08u | (0x80u | ch) << 8 | (uint32_t)note << 16, TO_USB);
+}
+static void gen_out(void)
+{
+    int32_t a = syn.pl.cur, q = syn.sq.cur;
+    if (!sx_linked) {                    /* (unlinked: what was sent, ended) */
+        if (go_arp >= 0)
+            go_send(go_arp, 0), go_arp = -1;
+        if (go_seq >= 0)
+            go_send(go_seq, 0), go_seq = -1;
+        go_count = syn.pl.count;
+        return;
+    }
+    if (syn.pl.count != go_count || a != go_arp) {
+        if (go_arp >= 0 && (a != go_arp || syn.pl.count != go_count))
+            go_send(go_arp, 0), go_arp = -1;
+        if (a >= 0 && syn.pl.count != go_count)
+            go_send(a, 100u), go_arp = a;
+        go_count = syn.pl.count;
+    }
+    if (q != go_seq) {
+        if (go_seq >= 0)
+            go_send(go_seq, 0);
+        if (q >= 0) {
+            int32_t i = syn.sq.shown;
+            go_send(q, i >= 0 && (syn.sq.acc >> i & 1u) ? 127u : 92u);
+        }
+        go_seq = q;
+    }
+}
+
 void app_render(int32_t *lr, uint32_t n, uint32_t master_q12)
 {
     float l[SPLFM_BLOCK], r[SPLFM_BLOCK];
@@ -395,6 +441,7 @@ void app_render(int32_t *lr, uint32_t n, uint32_t master_q12)
         float mono[SPLFM_BLOCK];
         uint32_t t0 = plat_ticks24(), t1, t2, t3;
         splfm_play(&syn, mono, m);           /* (splfm_process, in its stages, each timed; the arp on its clock) */
+        gen_out();                           /* (linked: its arp's and sequencer's notes to the Lab) */
         t1 = plat_ticks24();
         splfm_fx(&syn, mono, l, r, m);
         t2 = plat_ticks24();
@@ -850,8 +897,6 @@ static void save_commit(void)
     ui.redraw = 1;
 }
 
-static uint32_t midi_out_ch(void) { return set.midi_ch ? set.midi_ch - 1u : 0u; }   /* (OMNI sends on 1) */
-
 #include "sysex.c"                       /* SysEx: the Lab and librarians, the sound playing and the user slots */
 
 static uint32_t key_lit(int32_t note)       /* the key a note sounds on, at this octave (none: 0) */
@@ -877,7 +922,8 @@ static void input(void)
             ui.prs[k] = 0;
             ui.last_key = (int32_t)k;
             note_on(note, v);
-            plat_midi_send(0x09u | (0x90u | midi_out_ch()) << 8 | (uint32_t)note << 16 | v << 24, TO_USB | TO_BLE);   /* BLE: if built with it */
+            if (!(sx_linked && ui.arp))        /* linked, the arp on: its notes go instead (gen_out) */
+                plat_midi_send(0x09u | (0x90u | midi_out_ch()) << 8 | (uint32_t)note << 16 | v << 24, TO_USB | TO_BLE);   /* BLE: if built with it */
         } else if (!(keys & bit) && (ui.keys & bit)) {
             ui.prs[k] = 0;
             note_off(note);

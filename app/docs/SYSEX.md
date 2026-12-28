@@ -95,6 +95,7 @@ base64url, a block appended as `01` and its 26 bytes as they are).
 | `41` | HELLO | protocol (2), parameter count, user slots (128), the preset in use, the version (ASCII, to the end) |
 | `42` | PATCH | a patch |
 | `43` | CHANGED | the preset in use (2 bytes): unasked, once a HELLO has come, when the sound playing changed on the FM-1 itself (a preset, a knob, the pattern or the arp) and then held still for 200 ms. The Lab follows with GET EDIT. Changes a frame made (PUT EDIT, SELECT, …) send none. |
+| `45` | PLAYING | on (1 playing, 0 stopped), step (0..15 the step it plays, 127 none): unasked, once a HELLO has come, when the sequencer starts, stops or steps. The Lab shows the FM-1's playhead from it. |
 | `44` | NAMES | bank, then 16 names |
 | `7E` | ACK | the command, a status |
 
@@ -115,3 +116,10 @@ base64url, a block appended as `01` and its 26 bytes as they are).
 - **Saving keeps the sound going.** The flash is erased in short windows with the audio playing between them, so a
   save (from the FM-1 or over SysEx) doesn't stop the sound.
 - **A bank as a file** is its 16 patches as PUT SLOT frames in a `.syx` file. Any SysEx tool can send it back.
+
+## Linked: the FM-1's notes
+
+Once a HELLO has come, the FM-1 sends the notes its arp and its sequencer play as MIDI notes on USB (its MIDI
+channel; the arp's at velocity 100, the sequencer's 127 accented and 92 not), as it always sends its keys' notes. With
+the arp on, the keys' own notes are not sent: the arp's are, so a listener hears the arp once. The Lab plays them: one
+player (the FM-1's), heard on both.

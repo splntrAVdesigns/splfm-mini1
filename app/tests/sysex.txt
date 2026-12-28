@@ -116,3 +116,43 @@ turn PRESET 1
 wait 400
 expect preset 0
 expect_sysex F0 7D 53 46 02 43 00 00 43 F7
+# PLAYING and the player's notes (linked): PLAY starts the pattern, each step said (45 on step) and its note sent
+# as MIDI (step 1: 57, accented); STOP says so (step 127)
+tap ARP
+wait 50
+tap ARP
+wait 50
+expect arp 0
+sysex_out
+out
+tap PLAY
+wait 400
+expect_sysex F0 7D 53 46 02 45 01 00 46 F7
+expect_sysex F0 7D 53 46 02 45 01 01 47 F7
+expect_out USB 90 39 7F
+tap PLAY
+wait 100
+expect_sysex F0 7D 53 46 02 45 00 7F 44 F7
+out
+# the arp off: a key's own note goes out; on: the arp's notes instead (velocity 100), the key's not
+key 7 down 30
+wait 100
+expect_out USB 90 3C 1E
+key 7 up
+wait 100
+tap ARP
+wait 50
+expect arp 1
+out
+key 7 down 30
+wait 500
+expect_out USB 90 3C 64
+expect_out USB 80 3C 00
+expect_no_out USB 90 3C 1E
+key 7 up
+wait 200
+tap ARP
+wait 50
+tap ARP
+wait 50
+expect arp 0

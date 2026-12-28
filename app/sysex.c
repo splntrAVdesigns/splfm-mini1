@@ -11,7 +11,10 @@
  * From it:      41 HELLO (proto, parameters, slots, version) · 42 PATCH · 44 NAMES b 16 names · 7E ACK cmd status ·
  *               43 CHANGED p: unasked, once a HELLO has come, when the sound playing changed on the FM-1 (a preset, a
  *               knob, the pattern or the arp) and then held still for 200 ms: the Lab follows with GET EDIT. Changes a
- *               frame made (PUT EDIT, SELECT, ...) send none
+ *               frame made (PUT EDIT, SELECT, ...) send none ·
+ *               45 PLAYING on step: unasked, once a HELLO has come, when the sequencer starts, stops or steps (on: 1
+ *               playing, 0 stopped; step: the step it plays, 0..15, 127 none). Linked, the arp's and the sequencer's
+ *               notes go out as MIDI notes too (gen_out, app.c), and with the arp on the keys' own notes do not
  *
  * s: a slot 0..127 as two 7-bit bytes (lo, hi); 0x7F 0x7F the sound playing ("edit"). p: a preset, set.preset's
  * numbers (0..NPRE-1 the factory's, 128..255 the user's) as lo, hi. A name: 15 bytes of ASCII 0x20..0x7E (0: the end).
@@ -27,7 +30,8 @@
 #define SX_PROTO 2u
 enum { SX_HELLO = 0x01, SX_GET_EDIT = 0x02, SX_GET_SLOT = 0x03, SX_GET_NAMES = 0x04, SX_PUT_EDIT = 0x10,
        SX_PUT_SLOT = 0x11, SX_RENAME = 0x12, SX_CLEAR = 0x13, SX_SELECT = 0x14,
-       SX_R_HELLO = 0x41, SX_R_PATCH = 0x42, SX_R_CHANGED = 0x43, SX_R_NAMES = 0x44, SX_ACK = 0x7E };
+       SX_R_HELLO = 0x41, SX_R_PATCH = 0x42, SX_R_CHANGED = 0x43, SX_R_NAMES = 0x44, SX_R_PLAYING = 0x45,
+       SX_ACK = 0x7E };
 enum { SX_OK, SX_BAD, SX_EMPTY, SX_FLASH, SX_RANGE, SX_NEWER };
 #define SX_EDIT 0x3FFFu                  /* the slot number for the sound playing (0x7F 0x7F) */
 #define SX_NAME 15u
@@ -35,7 +39,6 @@ enum { SX_OK, SX_BAD, SX_EMPTY, SX_FLASH, SX_RANGE, SX_NEWER };
 
 static uint8_t sx_out[SX_MAX];
 static uint32_t sx_n;
-static uint8_t sx_linked;                /* a HELLO has come: the FM-1 says CHANGED (sx_poll) */
 static uint8_t sx_quiet;                 /* a frame changed the sound: the next look takes it as said */
 
 static void sx_begin(uint32_t cmd)
@@ -172,8 +175,20 @@ static void sx_poll(uint32_t now)        /* main loop, each frame: CHANGED once 
 {
     static uint32_t sent, seen, at;
     uint32_t h;
+    static int32_t pl_step = -2;
+    static uint32_t pl_on;
+    int32_t st;
+    uint32_t on;
     if (!sx_linked)
         return;
+    on = syn.sq.on != 0, st = on ? syn.sq.shown : -1;   /* PLAYING: the sequencer's state as it changes */
+    if (on != pl_on || st != pl_step) {
+        pl_on = on, pl_step = st;
+        sx_begin(SX_R_PLAYING);
+        sx_byte(on);
+        sx_byte(st >= 0 && st < 16 ? (uint32_t)st : 127u);
+        sx_send();
+    }
     h = sx_sig();
     if (sx_quiet) {
         sx_quiet = 0;
