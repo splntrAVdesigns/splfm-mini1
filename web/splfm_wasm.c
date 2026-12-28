@@ -11,7 +11,11 @@
  * The player (F4: the FM-1's arp and sequencer, so the Lab plays patterns as the FM-1 does): key() for notes
  * through the arp, arp(), seq_step() / seq_len() / seq_run(), then play(n) for the whole block instead of
  * begin() and render() (the block in spans between the clock's events, to the sample). Its state for the page:
- * seq_shown() (the step played last, -1 none), seq_cur() and arp_cur() (the notes sounding, -1 none). */
+ * seq_shown() (the step played last, -1 none), seq_cur() and arp_cur() (the notes sounding, -1 none).
+ *
+ * The FX (F3 part 3: the Lab hears what the FM-1 plays): the worklet copies the block's mono voice into blk(), then
+ * fx(n) runs the FM-1's chain on it (drive, chorus, delay, reverb, OTT, then the FM-1's safety limiter at 0.98, as
+ * app.c does) into outl() and outr(). */
 #include "splfm_core.h"
 
 #define EXPORT(name) __attribute__((export_name(name)))
@@ -32,7 +36,7 @@ static union {
 } dly;
 static int16_t rvb[SPLFM_REVERB_LEN(MAX_SR)];   /* the reverb's lines, for the highest rate */
 static splfm_t syn;
-static float buf[SPLFM_BLOCK];
+static float buf[SPLFM_BLOCK], blk[SPLFM_BLOCK], fl[SPLFM_BLOCK], fr[SPLFM_BLOCK];
 static int tables_built;
 
 EXPORT("init") int w_init(float sr)       /* 0, or -1 for a rate it has no room for */
@@ -97,6 +101,16 @@ EXPORT("seq_shown") int w_seq_shown(void) { return syn.sq.on ? syn.sq.shown : -1
 EXPORT("seq_cur") int w_seq_cur(void) { return syn.sq.cur; }
 EXPORT("arp_cur") int w_arp_cur(void) { return syn.pl.cur; }
 EXPORT("out") float *w_out(void) { return buf; }
+EXPORT("blk") float *w_blk(void) { return blk; }     /* the block's mono voice, for fx() */
+EXPORT("outl") float *w_outl(void) { return fl; }
+EXPORT("outr") float *w_outr(void) { return fr; }
+EXPORT("fx") void w_fx(int n)             /* blk()'s n frames through the FM-1's FX and limiter, into outl() / outr() */
+{
+    if (n > 0 && n <= (int)SPLFM_BLOCK) {
+        splfm_fx(&syn, blk, fl, fr, (uint32_t)n);
+        splfm_limit(&syn, fl, fr, (uint32_t)n, 0.98f);
+    }
+}
 EXPORT("state_ok") int w_state_ok(void)   /* the recursive state is finite (the tests' latch check) */
 {
     union { float f; uint32_t u; } a, b;

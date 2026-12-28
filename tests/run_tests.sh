@@ -60,6 +60,7 @@ if command -v node >/dev/null 2>&1; then
     if run core-wasm sh tools/build_wasm.sh $C/wasm; then WASM=$C/wasm/splfm-core.wasm; fi
     run core-golden node tests/core/golden.mjs $C $WASM
     if [ -n "$WASM" ]; then run core-wasm-player node tests/core/wasm_player.mjs $WASM $C/player_render; fi
+    if [ -n "$WASM" ]; then run library node tests/library/check.mjs $WASM $C/wasm/core-params.json; fi
     tail -16 $OUT/core-golden.log | sed 's/^/       /'
 elif [ -n "${CI:-}" ]; then
     echo "  FAIL core-golden (no node: the golden renders need it)"; FAIL=1
