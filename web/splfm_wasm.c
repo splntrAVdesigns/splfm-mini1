@@ -73,6 +73,26 @@ EXPORT("render") void w_render(int n)     /* n frames (1..128) into out() */
         splfm_voice_render(&syn, buf, (uint32_t)n);
     build_wanted();
 }
+/* The wavetable screen (the Lab): a table's real frames, from its own instance (never the one that plays: building a
+ * table replaces the one in memory). table_build(id) builds table id (0..15, as SPLFM_TABLE), frame(f) copies frame f
+ * (0..31) of its least band-limited level into a float buffer of wt_size() samples and returns it (the table's own
+ * scale: the screen normalises it). */
+static float fbuf[SPLFM_WT_SIZE];
+EXPORT("wt_size") int w_wt_size(void) { return (int)SPLFM_WT_SIZE; }
+EXPORT("table_build") void w_table_build(int id)
+{
+    static float tscratch[SPLFM_TABLES_SCRATCH];
+    if (id >= 0 && id < (int)SPLFM_NTABLES)
+        splfm_table_build(wt, tscratch, (uint32_t)id);
+}
+EXPORT("frame") float *w_frame(int f)
+{
+    uint32_t i, k = (uint32_t)(f < 0 ? 0 : f >= (int)SPLFM_WT_FRAMES ? (int)SPLFM_WT_FRAMES - 1 : f);
+    const splfm_wt_t *src = wt + k * (SPLFM_WT_SIZE + 1u);
+    for (i = 0; i < SPLFM_WT_SIZE; i++)
+        fbuf[i] = (float)src[i];
+    return fbuf;
+}
 EXPORT("param_id") const char *w_param_id(int i)   /* parameter i's id ("bpm"), a NUL-ended string in memory; 0 past the end */
 {
     return i >= 0 && i < (int)SPLFM_NPARAM ? SPLFM_PARAMS[i].id : 0;

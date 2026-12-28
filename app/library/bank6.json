@@ -1,0 +1,191 @@
+{
+  "bank": 6,
+  "title": "FX/ATMOS",
+  "about": "SPLFM-MINI1 factory library, bank 6. Each sound lists the values that differ from the core's defaults (SPLFM_PARAMS, by id); the rest are the defaults. Globals (bpm, swing, the arp, MIDI channel, scale, root, clock) are never part of a sound. Names: up to 15 characters, ASCII.",
+  "presets": [
+    {
+      "name": "RISER",
+      "note": "Build-up riser: saws and noise climbing an octave and a half over four seconds as the filter opens; hold the note",
+      "p": {
+        "wtPos": 0.9, "octave": 0, "level": 0.45, "ratio": 1, "fmAmount": 0.05, "fmFeedback": 0, "opEnv": 0,
+        "attack": 0.3, "decay": 4, "sustain": 1, "release": 1.5, "lfoAmount": 0, "cutoff": 600, "res": 0.35,
+        "drive": 0.15, "mix": 0.25, "delaySync": 6, "feedback": 2, "unison": 3, "detune": 0.3, "spread": 1,
+        "noiseLevel": 0.35, "noiseColor": 0.6, "noiseTrack": 0.3, "menvAttack": 0.001, "menvDecay": 4,
+        "menvSustain": 0, "menvRelease": 1, "menvDest": 0, "menvAmt": -0.75, "lfo2Shape": 2, "lfo2Sync": 3,
+        "lfo2Dest": 6, "lfo2Amt": -0.15, "reverbMix": 0.4, "reverbSize": 0.8, "ott": 0.3, "mod1Src": 1, "mod1Dest": 4,
+        "mod1Amt": -0.6, "mod2Src": 1, "mod2Dest": 1, "mod2Amt": -0.4
+      }
+    },
+    {
+      "name": "DOWNLIFTER",
+      "note": "The drop after the build: noise and saws falling two octaves over three seconds into a big hall",
+      "p": {
+        "wtPos": 0.9, "octave": 0, "level": 0.45, "ratio": 1, "fmAmount": 0.05, "fmFeedback": 0, "opEnv": 0,
+        "attack": 0.005, "decay": 3, "sustain": 0, "release": 1.5, "lfoAmount": 0, "cutoff": 8000, "res": 0.2,
+        "drive": 0.15, "mix": 0.2, "delaySync": 7, "feedback": 2, "unison": 3, "detune": 0.3, "spread": 1,
+        "noiseLevel": 0.4, "noiseColor": 0.6, "noiseTrack": 0.3, "menvAttack": 0.001, "menvDecay": 3, "menvSustain": 0,
+        "menvRelease": 1, "menvDest": 4, "menvAmt": 0.5, "lfo2Rate": 0.3, "lfo2Shape": 1, "lfo2Mode": 0, "lfo2Dest": 1,
+        "lfo2Amt": 0.3, "reverbMix": 0.45, "reverbSize": 0.85, "ott": 0.25, "mod1Src": 1, "mod1Dest": 0,
+        "mod1Amt": 1.0
+      }
+    },
+    {
+      "name": "IMPACT BOOM",
+      "note": "Cinematic hit: a sub dropping two octaves, a noise crack and a cavernous tail",
+      "p": {
+        "wtPos": 0, "level": 0.7, "octave": -1, "ratio": 1, "fmAmount": 0.2, "fmFeedback": 0.1, "opEnv": 1,
+        "attack": 0.001, "decay": 2.5, "sustain": 0, "release": 2, "lfoAmount": 0, "cutoff": 3000, "res": 0.1,
+        "drive": 0.1, "mix": 0, "table": 14, "subLevel": 0.4, "noiseLevel": 0.5, "noiseColor": 0.4,
+        "menvAttack": 0.001, "menvDecay": 0.6, "menvSustain": 0, "menvRelease": 0.5, "menvDest": 0, "menvAmt": 0.5,
+        "reverbMix": 0.45, "reverbSize": 0.95, "ott": 0.2, "mod1Src": 1, "mod1Dest": 9, "mod1Amt": -1.0, "mod2Src": 1,
+        "mod2Dest": 4, "mod2Amt": 0.4
+      }
+    },
+    {
+      "name": "DUB ALARM",
+      "note": "Dub-reggae siren: a square wailing up and down on LFO 2, into a 1/8D delay that runs away, and a spring-ish room",
+      "p": {
+        "wtPos": 0.5, "octave": 0, "level": 0.4, "ratio": 1, "fmAmount": 0.05, "fmFeedback": 0, "opEnv": 0,
+        "attack": 0.005, "decay": 1, "sustain": 1, "release": 0.8, "lfoRate": 7, "lfoAmount": 0.1, "lfoDest": 1,
+        "lfoShape": 0, "cutoff": 3500, "res": 0.35, "drive": 0.25, "mix": 0.5, "delaySync": 7, "feedback": 2,
+        "table": 1, "lfo2Rate": 3, "lfo2Shape": 1, "lfo2Mode": 0, "lfo2Dest": 0, "lfo2Amt": 0.35, "menvAttack": 0.001,
+        "menvDecay": 1.5, "menvSustain": 0, "menvRelease": 0.5, "menvDest": 0, "menvAmt": -0.2, "reverbMix": 0.3,
+        "reverbSize": 0.45, "mod1Src": 3, "mod1Dest": 4, "mod1Amt": 0.2
+      }
+    },
+    {
+      "name": "DARK MATTER",
+      "note": "Dark atmos: a low GROWL texture and grey noise crawling over 4 bars, sub weight, a huge black hall",
+      "p": {
+        "voices": 1, "wtPos": 0.2, "level": 1, "octave": -1, "ratio": 7, "fmAmount": 0.2, "fmFeedback": 0.45,
+        "opEnv": 0, "attack": 2, "decay": 4, "sustain": 0.9, "release": 4, "lfoRate": 0.07, "lfoAmount": 0.3,
+        "lfoDest": 2, "lfoShape": 1, "cutoff": 700, "res": 0.4, "drive": 0.15, "mix": 0.2, "delaySync": 11,
+        "feedback": 2, "unison": 2, "detune": 0.25, "spread": 1, "table": 7, "filterType": 1, "subLevel": 0.25,
+        "noiseLevel": 0.25, "noiseColor": 0.25, "noiseTrack": 0.3, "lfo2Shape": 1, "lfo2Sync": 16, "lfo2Dest": 1,
+        "lfo2Amt": 0.5, "reverbMix": 0.55, "reverbSize": 0.95, "mod1Src": 3, "mod1Dest": 4, "mod1Amt": 0.3, "ott": 0.5
+      }
+    },
+    {
+      "name": "VOID TEXTURE",
+      "note": "Textured dark atmos: random S&H steps through the METAL table and the filter, a grainy, shifting surface",
+      "p": {
+        "voices": 1, "wtPos": 0.5, "level": 1, "octave": 0, "ratio": 9, "fmAmount": 0.15, "fmFeedback": 0.3,
+        "opEnv": 0, "attack": 1.2, "decay": 4, "sustain": 0.9, "release": 3, "lfoRate": 6, "lfoAmount": 0.5,
+        "lfoDest": 0, "lfoShape": 3, "cutoff": 2500, "res": 0.5, "drive": 0, "mix": 0.3, "delaySync": 4, "feedback": 2,
+        "unison": 2, "detune": 0.2, "spread": 1, "table": 8, "filterType": 0, "noiseLevel": 0.15, "noiseColor": 0.5,
+        "lfo2Rate": 2.5, "lfo2Shape": 3, "lfo2Mode": 1, "lfo2Dest": 4, "lfo2Amt": 0.3, "reverbMix": 0.5,
+        "reverbSize": 0.9, "ott": 0.4
+      }
+    },
+    {
+      "name": "WIND TUNNEL",
+      "note": "Air: filtered noise gusting on a slow LFO 2, a hollow tone barely underneath",
+      "p": {
+        "voices": 1, "wtPos": 0.5, "level": 1, "octave": 0, "ratio": 1, "fmAmount": 0, "fmFeedback": 0, "opEnv": 0,
+        "attack": 1, "decay": 4, "sustain": 1, "release": 2.5, "lfoRate": 0.15, "lfoAmount": 0.4, "lfoDest": 0,
+        "lfoShape": 1, "cutoff": 2500, "res": 0.3, "drive": 0.15, "mix": 0, "table": 3, "filterType": 0,
+        "noiseLevel": 0.9, "noiseColor": 0.6, "lfo2Rate": 0.12, "lfo2Shape": 0, "lfo2Mode": 1, "lfo2Dest": 4,
+        "lfo2Amt": 0.45, "reverbMix": 0.45, "reverbSize": 0.8, "ott": 0.7, "mod1Src": 2, "mod1Dest": 9, "mod1Amt": 0.3
+      }
+    },
+    {
+      "name": "RADIO STATIC",
+      "note": "A radio between stations: S&H jumping the pitch and the DIGITAL table, crackling noise, band-passed",
+      "p": {
+        "wtPos": 0.5, "level": 1, "octave": 0, "ratio": 4, "fmAmount": 0.3, "fmFeedback": 0.2, "opEnv": 0,
+        "attack": 0.01, "decay": 2, "sustain": 0.9, "release": 0.4, "lfoRate": 9, "lfoAmount": 0.6, "lfoDest": 0,
+        "lfoShape": 3, "cutoff": 1800, "res": 0.5, "drive": 0.3, "mix": 0.15, "delaySync": 2, "feedback": 1,
+        "table": 9, "filterType": 2, "noiseLevel": 0.4, "noiseColor": 0.7, "lfo2Rate": 7, "lfo2Shape": 3,
+        "lfo2Mode": 0, "lfo2Dest": 0, "lfo2Amt": 0.25, "reverbMix": 0.15, "ott": 0.35, "mod1Src": 2, "mod1Dest": 9,
+        "mod1Amt": 0.4
+      }
+    },
+    {
+      "name": "SCI-FI SWEEP",
+      "note": "Spaceship pass: SYNC warp and the table sweeping on a slow LFO 2, a resonant filter flying with them",
+      "p": {
+        "wtPos": 0.6, "octave": 0, "level": 0.5, "ratio": 1, "fmAmount": 0.1, "fmFeedback": 0.1, "opEnv": 0,
+        "attack": 0.3, "decay": 3, "sustain": 0.9, "release": 2, "lfoRate": 0.4, "lfoAmount": 0.5, "lfoDest": 3,
+        "lfoShape": 1, "cutoff": 2000, "res": 0.5, "drive": 0.05, "mix": 0.3, "delaySync": 9, "feedback": 1,
+        "unison": 2, "detune": 0.2, "spread": 1, "table": 10, "warp": 1, "warpAmt": 0.3, "lfo2Rate": 0.25,
+        "lfo2Shape": 1, "lfo2Mode": 0, "lfo2Dest": 7, "lfo2Amt": 0.5, "reverbMix": 0.4, "reverbSize": 0.8,
+        "mod1Src": 3, "mod1Dest": 1, "mod1Amt": 0.4
+      }
+    },
+    {
+      "name": "COIN 8BIT",
+      "note": "8-bit coin: a square that snaps up a fourth on MOD ENV and rings out, then is gone",
+      "p": {
+        "wtPos": 0.5, "octave": 1, "level": 1, "ratio": 1, "fmAmount": 0, "fmFeedback": 0, "opEnv": 0, "attack": 0.001,
+        "decay": 0.45, "sustain": 0, "release": 0.1, "lfoAmount": 0, "cutoff": 18000, "res": 0, "drive": 0.2, "mix": 0,
+        "table": 1, "reverbMix": 0.08, "reverbSize": 0.2, "menvAttack": 0.001, "menvDecay": 0.03, "menvSustain": 0,
+        "menvRelease": 0.02, "menvDest": 0, "menvAmt": -0.208
+      }
+    },
+    {
+      "name": "LASER 8BIT",
+      "note": "8-bit laser: a square diving two octaves in a blink, a short echo",
+      "p": {
+        "wtPos": 0.5, "octave": 1, "level": 1, "ratio": 1, "fmAmount": 0, "fmFeedback": 0, "opEnv": 0, "attack": 0.001,
+        "decay": 0.25, "sustain": 0, "release": 0.05, "lfoAmount": 0, "cutoff": 18000, "res": 0, "drive": 0.2,
+        "mix": 0.2, "delaySync": 2, "feedback": 1, "table": 1, "menvAttack": 0.001, "menvDecay": 0.15,
+        "menvSustain": 0, "menvRelease": 0.05, "menvDest": 0, "menvAmt": 1
+      }
+    },
+    {
+      "name": "POWER UP 8BIT",
+      "note": "8-bit power-up: a square climbing two octaves while LFO 2 trills it, retro and bright",
+      "p": {
+        "wtPos": 0.35, "octave": 0, "level": 1, "ratio": 1, "fmAmount": 0, "fmFeedback": 0, "opEnv": 0,
+        "attack": 0.001, "decay": 0.8, "sustain": 0, "release": 0.1, "lfoAmount": 0, "cutoff": 18000, "res": 0,
+        "drive": 0.2, "mix": 0, "table": 1, "menvAttack": 0.001, "menvDecay": 0.8, "menvSustain": 0,
+        "menvRelease": 0.05, "menvDest": 0, "menvAmt": -1, "lfo2Rate": 16, "lfo2Shape": 2, "lfo2Mode": 0,
+        "lfo2Dest": 0, "lfo2Amt": 0.125, "reverbMix": 0.08, "reverbSize": 0.2
+      }
+    },
+    {
+      "name": "JUMP 8BIT",
+      "note": "8-bit jump: a quick upward square blip",
+      "p": {
+        "wtPos": 0.25, "octave": 0, "level": 1, "ratio": 1, "fmAmount": 0, "fmFeedback": 0, "opEnv": 0,
+        "attack": 0.001, "decay": 0.18, "sustain": 0, "release": 0.04, "lfoAmount": 0, "cutoff": 18000, "res": 0,
+        "drive": 0.2, "mix": 0, "table": 1, "menvAttack": 0.001, "menvDecay": 0.15, "menvSustain": 0,
+        "menvRelease": 0.04, "menvDest": 0, "menvAmt": -0.4
+      }
+    },
+    {
+      "name": "BLAST 8BIT",
+      "note": "8-bit explosion: crunchy noise stepped by a fast S&H, the filter falling shut",
+      "p": {
+        "wtPos": 0, "level": 0.6, "octave": -1, "ratio": 1, "fmAmount": 0, "fmFeedback": 0, "opEnv": 0,
+        "attack": 0.001, "decay": 0.9, "sustain": 0, "release": 0.2, "lfoAmount": 0, "cutoff": 300, "res": 0.2,
+        "drive": 0.5, "mix": 0, "table": 1, "subLevel": 0.3, "subShape": 1, "noiseLevel": 1, "noiseColor": 0.6,
+        "menvAttack": 0.001, "menvDecay": 0.7, "menvSustain": 0, "menvRelease": 0.2, "menvDest": 4, "menvAmt": 0.85,
+        "lfo2Rate": 20, "lfo2Shape": 3, "lfo2Mode": 0, "lfo2Dest": 4, "lfo2Amt": 0.2, "mod1Src": 1, "mod1Dest": 0,
+        "mod1Amt": 0.3
+      }
+    },
+    {
+      "name": "FM ZAP 16BIT",
+      "note": "16-bit FM zap: a Genesis-style metallic FM strike with a pitch dive and feedback grit",
+      "p": {
+        "wtPos": 0, "octave": 1, "level": 0.6, "ratio": 9, "fmAmount": 0.6, "fmFeedback": 0.4, "opEnv": 1,
+        "attack": 0.001, "decay": 0.35, "sustain": 0, "release": 0.1, "lfoAmount": 0, "cutoff": 12000, "res": 0.1,
+        "drive": 0.2, "mix": 0.15, "delaySync": 2, "feedback": 1, "menvAttack": 0.001, "menvDecay": 0.25,
+        "menvSustain": 0, "menvRelease": 0.05, "menvDest": 0, "menvAmt": 0.6, "lfo2Rate": 0.5, "lfo2Shape": 0,
+        "lfo2Mode": 0, "lfo2Dest": 2, "lfo2Amt": -0.3, "reverbMix": 0.1
+      }
+    },
+    {
+      "name": "GAME OVER 16BIT",
+      "note": "16-bit game over: an FM tone stepping down on a slow LFO 2 square while it sinks an octave, into a room",
+      "p": {
+        "wtPos": 0.2, "octave": 0, "level": 0.6, "ratio": 3, "fmAmount": 0.25, "fmFeedback": 0.1, "opEnv": 0.5,
+        "attack": 0.002, "decay": 1.6, "sustain": 0, "release": 0.3, "lfoRate": 5, "lfoAmount": 0.06, "lfoDest": 1,
+        "lfoShape": 0, "cutoff": 7000, "res": 0.1, "drive": 0.1, "mix": 0, "table": 1, "menvAttack": 0.001,
+        "menvDecay": 1.6, "menvSustain": 0, "menvRelease": 0.2, "menvDest": 0, "menvAmt": 0.5, "lfo2Rate": 3,
+        "lfo2Shape": 2, "lfo2Mode": 0, "lfo2Dest": 0, "lfo2Amt": 0.125, "reverbMix": 0.2, "reverbSize": 0.35
+      }
+    }
+  ]
+}

@@ -1,0 +1,203 @@
+{
+  "bank": 3,
+  "title": "PAD",
+  "about": "SPLFM-MINI1 factory library, bank 3. Each sound lists the values that differ from the core's defaults (SPLFM_PARAMS, by id); the rest are the defaults. Globals (bpm, swing, the arp, MIDI channel, scale, root, clock) are never part of a sound. Names: up to 15 characters, ASCII.",
+  "presets": [
+    {
+      "name": "JUNO PAD",
+      "note": "Juno-style: PWM sweeping on LFO 1, a square sub, the chorus deep and slow, a soft LP 12",
+      "p": {
+        "voices": 1, "wtPos": 0.5, "octave": 0, "ratio": 1, "fmAmount": 0, "fmFeedback": 0, "opEnv": 0, "attack": 0.35,
+        "decay": 1.5, "sustain": 0.85, "release": 1.4, "lfoRate": 0.6, "lfoAmount": 0.35, "lfoDest": 0, "lfoShape": 1,
+        "cutoff": 2600, "res": 0.2, "drive": 0.1, "mix": 0, "unison": 2, "detune": 0.12, "spread": 0.6, "table": 1,
+        "subLevel": 0.3, "subShape": 1, "keyTrack": 0.4, "lfo2Rate": 0.08, "lfo2Shape": 0, "lfo2Mode": 1,
+        "lfo2Dest": 4, "lfo2Amt": 0.08, "chorusMix": 0.6, "chorusRate": 0.5, "reverbMix": 0.3, "reverbSize": 0.6
+      }
+    },
+    {
+      "name": "JUNO STRINGS",
+      "note": "Juno string machine: three saws, the faster chorus, a slow attack and a gentle filter swell",
+      "p": {
+        "voices": 1, "wtPos": 0.9, "level": 1, "octave": 0, "ratio": 1, "fmAmount": 0, "fmFeedback": 0, "opEnv": 0,
+        "attack": 0.5, "decay": 1.5, "sustain": 0.9, "release": 1.2, "lfoAmount": 0, "cutoff": 3200, "res": 0.1,
+        "drive": 0.05, "mix": 0, "unison": 3, "detune": 0.22, "spread": 0.8, "keyTrack": 0.4, "menvAttack": 0.8,
+        "menvDecay": 1.5, "menvSustain": 0.6, "menvRelease": 1, "menvDest": 4, "menvAmt": 0.18, "lfo2Rate": 0.12,
+        "lfo2Shape": 1, "lfo2Mode": 1, "lfo2Dest": 1, "lfo2Amt": 0.06, "chorusMix": 0.5, "chorusRate": 0.9,
+        "reverbMix": 0.3, "reverbSize": 0.6, "ott": 0.4
+      }
+    },
+    {
+      "name": "CINEMA STRINGS",
+      "note": "Ensemble strings: detuned saws, a slow bow, vibrato, key-tracked LP 12, a large hall",
+      "p": {
+        "voices": 1, "wtPos": 0.85, "level": 1, "octave": 0, "ratio": 1, "fmAmount": 0.03, "fmFeedback": 0,
+        "opEnv": 0.2, "attack": 0.45, "decay": 2, "sustain": 0.9, "release": 1.4, "lfoRate": 5, "lfoAmount": 0.015,
+        "lfoDest": 1, "lfoShape": 0, "cutoff": 4200, "res": 0.1, "drive": 0.05, "mix": 0, "unison": 3, "detune": 0.18,
+        "spread": 0.9, "keyTrack": 0.6, "noiseLevel": 0.05, "noiseColor": 0.5, "noiseTrack": 0.8, "menvAttack": 0.6,
+        "menvDecay": 1.2, "menvSustain": 0.7, "menvRelease": 1.2, "menvDest": 1, "menvAmt": -0.1, "lfo2Rate": 0.2,
+        "lfo2Shape": 0, "lfo2Mode": 1, "lfo2Dest": 4, "lfo2Amt": 0.06, "chorusMix": 0.3, "chorusRate": 0.4,
+        "reverbMix": 0.45, "reverbSize": 0.8
+      }
+    },
+    {
+      "name": "LOW STRINGS",
+      "note": "Cellos and basses: an octave down, a darker LP 24, slower bow and a sub underneath",
+      "p": {
+        "voices": 1, "wtPos": 0.9, "octave": -1, "ratio": 1, "fmAmount": 0, "fmFeedback": 0, "opEnv": 0, "attack": 0.6,
+        "decay": 2, "sustain": 0.9, "release": 1.2, "lfoRate": 4.8, "lfoAmount": 0.012, "lfoDest": 1, "lfoShape": 0,
+        "cutoff": 1800, "res": 0.15, "drive": 0.15, "mix": 0, "unison": 3, "detune": 0.15, "spread": 0.7,
+        "filterType": 1, "keyTrack": 0.5, "subLevel": 0.2, "menvAttack": 0.7, "menvDecay": 1.5, "menvSustain": 0.6,
+        "menvRelease": 1, "menvDest": 4, "menvAmt": 0.2, "lfo2Rate": 0.15, "lfo2Shape": 1, "lfo2Mode": 1,
+        "lfo2Dest": 1, "lfo2Amt": 0.05, "chorusMix": 0.25, "reverbMix": 0.4, "reverbSize": 0.8
+      }
+    },
+    {
+      "name": "BRAAM",
+      "note": "The trailer BRAAM: low detuned saws driven hard, the filter tearing open, OTT and a huge hall",
+      "p": {
+        "voices": 1, "wtPos": 0.95, "level": 0.75, "octave": -1, "ratio": 1, "fmAmount": 0.15, "fmFeedback": 0.35,
+        "opEnv": 0.3, "attack": 0.04, "decay": 2.5, "sustain": 0.7, "release": 2, "lfoAmount": 0, "cutoff": 500,
+        "res": 0.3, "drive": 0, "mix": 0, "unison": 4, "detune": 0.4, "spread": 1, "table": 6, "filterType": 1,
+        "filterDrive": 0.85, "subLevel": 0.3, "menvAttack": 0.25, "menvDecay": 2, "menvSustain": 0.5,
+        "menvRelease": 1.5, "menvDest": 4, "menvAmt": 0.55, "lfo2Rate": 0.1, "lfo2Shape": 1, "lfo2Mode": 1,
+        "lfo2Dest": 1, "lfo2Amt": 0.1, "ott": 0.35, "reverbMix": 0.45, "reverbSize": 0.95, "mod1Src": 1, "mod1Dest": 1,
+        "mod1Amt": -0.3
+      }
+    },
+    {
+      "name": "METAL BRAAM",
+      "note": "A darker, digital BRAAM: the METAL table with FM growl opening on the envelope, drive and hall",
+      "p": {
+        "voices": 1, "wtPos": 0.4, "level": 0.7, "octave": -1, "ratio": 1, "fmAmount": 0.35, "fmFeedback": 0.5,
+        "opEnv": 0.2, "attack": 0.08, "decay": 2.5, "sustain": 0.7, "release": 2, "lfoAmount": 0, "cutoff": 700,
+        "res": 0.35, "drive": 0, "mix": 0, "unison": 3, "detune": 0.3, "spread": 1, "table": 8, "filterType": 1,
+        "filterDrive": 0.8, "subLevel": 0.25, "menvAttack": 0.4, "menvDecay": 2, "menvSustain": 0.6,
+        "menvRelease": 1.5, "menvDest": 2, "menvAmt": 0.4, "lfo2Rate": 0.07, "lfo2Shape": 0, "lfo2Mode": 1,
+        "lfo2Dest": 1, "lfo2Amt": 0.25, "ott": 0.35, "reverbMix": 0.5, "reverbSize": 0.95, "mod1Src": 1, "mod1Dest": 4,
+        "mod1Amt": 0.45
+      }
+    },
+    {
+      "name": "WARM ANALOG",
+      "note": "OB-style pad: two saws, LP 24 with some resonance breathing on a slow LFO 2, a touch of chorus",
+      "p": {
+        "voices": 1, "wtPos": 0.85, "level": 0.65, "octave": 0, "ratio": 1, "fmAmount": 0, "fmFeedback": 0, "opEnv": 0,
+        "attack": 0.25, "decay": 1.5, "sustain": 0.85, "release": 1, "lfoRate": 0.25, "lfoAmount": 0.15, "lfoDest": 0,
+        "lfoShape": 1, "cutoff": 1500, "res": 0.3, "drive": 0.2, "mix": 0, "unison": 2, "detune": 0.16, "spread": 0.7,
+        "filterType": 1, "keyTrack": 0.4, "subLevel": 0.15, "lfo2Rate": 0.18, "lfo2Shape": 0, "lfo2Mode": 1,
+        "lfo2Dest": 4, "lfo2Amt": 0.18, "menvAttack": 0.3, "menvDecay": 1, "menvSustain": 0.4, "menvRelease": 0.8,
+        "menvDest": 4, "menvAmt": 0.2, "chorusMix": 0.3, "chorusRate": 0.4, "reverbMix": 0.3
+      }
+    },
+    {
+      "name": "POLY SWELL",
+      "note": "An 80s polysynth swell: the filter and table bloom over two seconds, then a long glow",
+      "p": {
+        "voices": 1, "wtPos": 0.6, "octave": 0, "ratio": 1, "fmAmount": 0.05, "fmFeedback": 0, "opEnv": 0.2,
+        "attack": 0.9, "decay": 2, "sustain": 0.85, "release": 2, "lfoAmount": 0, "cutoff": 700, "res": 0.25,
+        "drive": 0.15, "mix": 0.15, "delaySync": 11, "feedback": 1, "unison": 2, "detune": 0.2, "spread": 0.8,
+        "table": 1, "menvAttack": 2, "menvDecay": 2, "menvSustain": 0.8, "menvRelease": 1.5, "menvDest": 4,
+        "menvAmt": 0.45, "lfo2Rate": 0.1, "lfo2Shape": 1, "lfo2Mode": 1, "lfo2Dest": 1, "lfo2Amt": 0.15,
+        "chorusMix": 0.45, "reverbMix": 0.4, "reverbSize": 0.7, "mod1Src": 1, "mod1Dest": 1, "mod1Amt": 0.35
+      }
+    },
+    {
+      "name": "GLASS CHOIR",
+      "note": "The CHOIR table drifting through its vowels on LFO 2, air on top, a long plate",
+      "p": {
+        "voices": 1, "wtPos": 0.4, "level": 1, "octave": 0, "ratio": 1, "fmAmount": 0.05, "fmFeedback": 0,
+        "opEnv": 0.2, "attack": 0.6, "decay": 2, "sustain": 0.85, "release": 1.8, "lfoRate": 4.5, "lfoAmount": 0.01,
+        "lfoDest": 1, "lfoShape": 0, "cutoff": 6000, "res": 0.15, "drive": 0.15, "mix": 0, "unison": 2, "detune": 0.15,
+        "spread": 0.8, "table": 5, "noiseLevel": 0.08, "noiseColor": 0.2, "noiseTrack": 0.5, "lfo2Rate": 0.07,
+        "lfo2Shape": 1, "lfo2Mode": 1, "lfo2Dest": 1, "lfo2Amt": 0.4, "menvAttack": 0.8, "menvDecay": 1.5,
+        "menvSustain": 0.5, "menvRelease": 1.5, "menvDest": 4, "menvAmt": 0.15, "chorusMix": 0.3, "reverbMix": 0.5,
+        "reverbSize": 0.85, "ott": 0.35
+      }
+    },
+    {
+      "name": "EVOLVING WT",
+      "note": "Digital: the FM SWEEP table travelling on a slow free LFO 2, FM shimmer on LFO 1, a long hall",
+      "p": {
+        "voices": 1, "wtPos": 0.3, "octave": 0, "ratio": 3, "fmAmount": 0.12, "fmFeedback": 0.05, "opEnv": 0.2,
+        "attack": 0.7, "decay": 2, "sustain": 0.85, "release": 2, "lfoRate": 0.3, "lfoAmount": 0.3, "lfoDest": 2,
+        "lfoShape": 1, "cutoff": 7000, "res": 0.15, "drive": 0.05, "mix": 0.2, "delaySync": 11, "feedback": 2,
+        "unison": 2, "detune": 0.18, "spread": 0.9, "table": 11, "lfo2Rate": 0.05, "lfo2Shape": 1, "lfo2Mode": 1,
+        "lfo2Dest": 1, "lfo2Amt": 0.5, "menvAttack": 1, "menvDecay": 2, "menvSustain": 0.5, "menvRelease": 1.5,
+        "menvDest": 4, "menvAmt": 0.15, "reverbMix": 0.5, "reverbSize": 0.85
+      }
+    },
+    {
+      "name": "DIGITAL HAZE",
+      "note": "Modern digital: the DIGITAL table with BEND+ warp drifting, three wide copies, chorus and hall",
+      "p": {
+        "voices": 1, "wtPos": 0.5, "octave": 0, "ratio": 1, "fmAmount": 0.08, "fmFeedback": 0.05, "opEnv": 0.2,
+        "attack": 0.5, "decay": 2, "sustain": 0.8, "release": 1.6, "lfoRate": 0.15, "lfoAmount": 0.3, "lfoDest": 0,
+        "lfoShape": 0, "cutoff": 5000, "res": 0.2, "drive": 0.1, "mix": 0, "unison": 3, "detune": 0.25, "spread": 1,
+        "table": 9, "warp": 2, "warpAmt": 0.2, "lfo2Rate": 0.09, "lfo2Shape": 1, "lfo2Mode": 1, "lfo2Dest": 7,
+        "lfo2Amt": 0.3, "menvAttack": 0.6, "menvDecay": 1.5, "menvSustain": 0.5, "menvRelease": 1.2, "menvDest": 4,
+        "menvAmt": 0.15, "chorusMix": 0.35, "reverbMix": 0.45, "reverbSize": 0.8, "ott": 0.2
+      }
+    },
+    {
+      "name": "HOLLOW AIR",
+      "note": "The HOLLOW table under breathy filtered noise, LFO 2 opening and closing it slowly",
+      "p": {
+        "voices": 1, "wtPos": 0.5, "level": 1, "octave": 0, "ratio": 1, "fmAmount": 0.04, "fmFeedback": 0,
+        "opEnv": 0.2, "attack": 0.8, "decay": 2, "sustain": 0.85, "release": 2, "lfoRate": 0.2, "lfoAmount": 0.2,
+        "lfoDest": 0, "lfoShape": 1, "cutoff": 3500, "res": 0.2, "drive": 0, "mix": 0.15, "delaySync": 12,
+        "feedback": 1, "unison": 2, "detune": 0.1, "spread": 0.8, "table": 3, "noiseLevel": 0.2, "noiseColor": 0.45,
+        "noiseTrack": 0.4, "lfo2Rate": 0.06, "lfo2Shape": 0, "lfo2Mode": 1, "lfo2Dest": 4, "lfo2Amt": 0.2,
+        "chorusMix": 0.2, "reverbMix": 0.5, "reverbSize": 0.8, "mod1Src": 3, "mod1Dest": 9, "mod1Amt": 0.3,
+        "ott": 0.45
+      }
+    },
+    {
+      "name": "LOFI TAPE",
+      "note": "Lo-fi house/jungle pad: organ-saw chords with tape wow on the pitch, dark, a little hiss",
+      "p": {
+        "voices": 1, "wtPos": 0.6, "octave": 0, "ratio": 1, "fmAmount": 0.05, "fmFeedback": 0, "opEnv": 0.2,
+        "attack": 0.15, "decay": 1.5, "sustain": 0.8, "release": 0.8, "lfoRate": 0.35, "lfoAmount": 0.03, "lfoDest": 1,
+        "lfoShape": 1, "cutoff": 1600, "res": 0.15, "drive": 0.35, "mix": 0, "unison": 2, "detune": 0.1, "spread": 0.5,
+        "table": 2, "noiseLevel": 0.06, "noiseColor": 0.1, "filterDrive": 0.2, "lfo2Rate": 0.11, "lfo2Shape": 0,
+        "lfo2Mode": 1, "lfo2Dest": 1, "lfo2Amt": 0.15, "chorusMix": 0.4, "chorusRate": 0.3, "reverbMix": 0.25,
+        "reverbSize": 0.4
+      }
+    },
+    {
+      "name": "DUB CHORD",
+      "note": "Dub-techno chord: a short filtered stab into a long feedback delay and hall; LFO 2 moves the filter over 2 bars",
+      "p": {
+        "voices": 1, "wtPos": 0.75, "level": 1, "octave": 0, "ratio": 1, "fmAmount": 0.1, "fmFeedback": 0.05,
+        "opEnv": 0.6, "attack": 0.003, "decay": 0.35, "sustain": 0.1, "release": 0.4, "lfoAmount": 0, "cutoff": 1400,
+        "res": 0.4, "drive": 0.2, "mix": 0.45, "delaySync": 7, "feedback": 3, "unison": 2, "detune": 0.12,
+        "spread": 0.6, "table": 2, "lfo2Shape": 0, "lfo2Sync": 15, "lfo2Dest": 4, "lfo2Amt": 0.3, "menvAttack": 0.001,
+        "menvDecay": 0.3, "menvSustain": 0, "menvRelease": 0.2, "menvDest": 1, "menvAmt": 0.25, "chorusMix": 0.25,
+        "reverbMix": 0.4, "reverbSize": 0.75
+      }
+    },
+    {
+      "name": "DARK DRONE",
+      "note": "A low GROWL drone: the filter and table crawling over 4 bars, sub weight, a cavernous hall",
+      "p": {
+        "voices": 1, "wtPos": 0.3, "level": 0.7, "octave": -1, "ratio": 2, "fmAmount": 0.15, "fmFeedback": 0.3,
+        "opEnv": 0.1, "attack": 1.5, "decay": 3, "sustain": 0.9, "release": 3, "lfoAmount": 0, "cutoff": 900,
+        "res": 0.35, "drive": 0, "mix": 0, "unison": 2, "detune": 0.2, "spread": 1, "table": 7, "filterType": 1,
+        "subLevel": 0.3, "noiseLevel": 0.05, "noiseColor": 0.15, "lfo2Shape": 1, "lfo2Sync": 16, "lfo2Dest": 1,
+        "lfo2Amt": 0.45, "reverbMix": 0.55, "reverbSize": 0.95, "ott": 0.15, "mod1Src": 3, "mod1Dest": 4,
+        "mod1Amt": 0.25
+      }
+    },
+    {
+      "name": "HALO PAD",
+      "note": "ECO 8 for big chords: eight voices of the GLASS table, an octave up, shimmering on a 1/4 delay and a long hall",
+      "p": {
+        "voices": 2, "wtPos": 0.4, "level": 0.9, "octave": 1, "ratio": 3, "fmAmount": 0.1, "fmFeedback": 0,
+        "opEnv": 0.3, "attack": 0.6, "decay": 2.5, "sustain": 0.7, "release": 2.5, "lfoRate": 5.5, "lfoAmount": 0.01,
+        "lfoDest": 1, "lfoShape": 0, "cutoff": 9000, "res": 0.1, "drive": 0, "mix": 0.3, "delaySync": 9, "feedback": 2,
+        "table": 13, "lfo2Rate": 0.12, "lfo2Shape": 1, "lfo2Mode": 1, "lfo2Dest": 1, "lfo2Amt": 0.35,
+        "menvAttack": 0.8, "menvDecay": 2, "menvSustain": 0.4, "menvRelease": 2, "menvDest": 2, "menvAmt": 0.2,
+        "chorusMix": 0.4, "reverbMix": 0.55, "reverbSize": 0.9
+      }
+    }
+  ]
+}

@@ -1,0 +1,150 @@
+{
+  "bank": 8,
+  "title": "CLASSICS+INIT",
+  "about": "SPLFM-MINI1 factory library, bank 8. Each sound lists the values that differ from the core's defaults (SPLFM_PARAMS, by id); the rest are the defaults. Globals (bpm, swing, the arp, MIDI channel, scale, root, clock) are never part of a sound. Names: up to 15 characters, ASCII.",
+  "presets": [
+    {
+      "name": "GLASS PLUCK",
+      "note": "The Lab's classic, reworked: a 3:1 FM glass ping, now POLY, MOD ENV brightening the table, LFO 2 drift, plate",
+      "p": {
+        "voices": 1, "wtPos": 0.2, "level": 1, "octave": 0, "ratio": 4, "fmAmount": 0.55, "fmFeedback": 0.1,
+        "opEnv": 1, "attack": 0.002, "decay": 0.45, "sustain": 0, "release": 0.5, "lfoAmount": 0.05, "cutoff": 9000,
+        "res": 0.1, "drive": 0.1, "mix": 0.4, "delayTime": 2, "feedback": 2, "menvAttack": 0.001, "menvDecay": 0.2,
+        "menvSustain": 0, "menvRelease": 0.2, "menvDest": 1, "menvAmt": 0.25, "lfo2Rate": 0.2, "lfo2Shape": 1,
+        "lfo2Mode": 1, "lfo2Dest": 1, "lfo2Amt": 0.1, "reverbMix": 0.25, "reverbSize": 0.5, "ott": 0.3
+      }
+    },
+    {
+      "name": "AIR PAD",
+      "note": "The Lab's classic, reworked: POLY, two copies, breathy noise on top, chorus and a hall, the filter breathing on LFO 2",
+      "p": {
+        "voices": 1, "wtPos": 0.4, "octave": 0, "ratio": 1, "fmAmount": 0.12, "fmFeedback": 0, "opEnv": 0.2,
+        "attack": 0.9, "decay": 2, "sustain": 0.75, "release": 2.2, "lfoRate": 0.25, "lfoAmount": 0.35, "lfoDest": 0,
+        "lfoShape": 1, "cutoff": 3200, "res": 0.25, "drive": 0.05, "mix": 0.5, "delayTime": 3, "feedback": 2,
+        "unison": 2, "detune": 0.15, "spread": 0.9, "noiseLevel": 0.12, "noiseColor": 0.5, "noiseTrack": 0.5,
+        "lfo2Rate": 0.1, "lfo2Shape": 0, "lfo2Mode": 1, "lfo2Dest": 4, "lfo2Amt": 0.15, "chorusMix": 0.4,
+        "reverbMix": 0.45, "reverbSize": 0.8
+      }
+    },
+    {
+      "name": "FM BELL",
+      "note": "The Lab's classic, reworked: a 6:1 FM bell, POLY, its feedback shimmering on MOD ENV, a slow table drift, plate",
+      "p": {
+        "voices": 1, "wtPos": 0, "level": 1, "octave": 0, "ratio": 7, "fmAmount": 0.6, "fmFeedback": 0, "opEnv": 1,
+        "attack": 0.002, "decay": 1.6, "sustain": 0, "release": 1.2, "lfoRate": 5, "lfoAmount": 0.04, "lfoDest": 1,
+        "lfoShape": 0, "cutoff": 12000, "res": 0.05, "drive": 0.2, "mix": 0.35, "delayTime": 3, "feedback": 1,
+        "menvAttack": 0.001, "menvDecay": 0.6, "menvSustain": 0, "menvRelease": 0.4, "menvDest": 3, "menvAmt": 0.15,
+        "lfo2Rate": 0.3, "lfo2Shape": 1, "lfo2Mode": 1, "lfo2Dest": 1, "lfo2Amt": 0.15, "reverbMix": 0.35,
+        "reverbSize": 0.65, "ott": 0.6
+      }
+    },
+    {
+      "name": "HOLLOW LEAD",
+      "note": "The Lab's classic, reworked: now on the HOLLOW table, with legato glide and the table opening on each note",
+      "p": {
+        "wtPos": 0.35, "octave": 0, "level": 0.55, "ratio": 3, "fmAmount": 0.25, "fmFeedback": 0.15, "opEnv": 0.2,
+        "attack": 0.02, "decay": 0.6, "sustain": 0.8, "release": 0.3, "lfoRate": 5.5, "lfoAmount": 0.12, "lfoDest": 1,
+        "lfoShape": 0, "cutoff": 5000, "res": 0.3, "drive": 0.15, "mix": 0.3, "delayTime": 2, "feedback": 1,
+        "table": 3, "subLevel": 0.15, "menvAttack": 0.001, "menvDecay": 0.3, "menvSustain": 0.2, "menvRelease": 0.2,
+        "menvDest": 1, "menvAmt": 0.25, "lfo2Rate": 0.25, "lfo2Shape": 1, "lfo2Mode": 1, "lfo2Dest": 4,
+        "lfo2Amt": 0.08, "glideMode": 2, "glideTime": 0.05, "reverbMix": 0.15
+      }
+    },
+    {
+      "name": "SHIMMER",
+      "note": "The Lab's classic, reworked: the GLASS table an octave up, S&H sparkle through the frames, a long delay and hall",
+      "p": {
+        "voices": 1, "wtPos": 0.6, "level": 1, "octave": 1, "ratio": 6, "fmAmount": 0.2, "fmFeedback": 0.05,
+        "opEnv": 0.4, "attack": 0.6, "decay": 2.5, "sustain": 0.6, "release": 3, "lfoRate": 6, "lfoAmount": 0.3,
+        "lfoDest": 0, "lfoShape": 3, "cutoff": 9000, "res": 0.2, "drive": 0, "mix": 0.6, "delayTime": 0, "feedback": 3,
+        "table": 13, "lfo2Rate": 0.15, "lfo2Shape": 0, "lfo2Mode": 1, "lfo2Dest": 2, "lfo2Amt": 0.15,
+        "chorusMix": 0.25, "reverbMix": 0.5, "reverbSize": 0.85
+      }
+    },
+    {
+      "name": "INIT",
+      "note": "Start here: the engine's defaults (MONO, the BASIC table, a little FM, the filter half open)",
+      "p": {
+        
+      }
+    },
+    {
+      "name": "INIT POLY",
+      "note": "The defaults with POLY: four notes",
+      "p": {
+        "voices": 1, "decay": 0.4, "level": 1, "drive": 0.4
+      }
+    },
+    {
+      "name": "INIT UNISON",
+      "note": "POLY with four detuned saws a note: a start for big chords and supersaws",
+      "p": {
+        "wtPos": 1, "fmAmount": 0, "level": 1, "attack": 0.02, "decay": 0.8, "cutoff": 6000, "unison": 4,
+        "detune": 0.35, "spread": 0.8, "voices": 1, "drive": 0.4
+      }
+    },
+    {
+      "name": "INIT ECO",
+      "note": "ECO 8: eight notes, one copy each, for wide chords",
+      "p": {
+        "voices": 2, "decay": 0.4, "level": 1, "drive": 0.5
+      }
+    },
+    {
+      "name": "INIT FM",
+      "note": "A start for FM: a sine carrier, a 2:1 modulator, its amount falling with the envelope (FM page)",
+      "p": {
+        "wtPos": 0, "ratio": 3, "level": 0.65, "fmAmount": 0.45, "fmFeedback": 0.05, "opEnv": 0.7, "cutoff": 12000
+      }
+    },
+    {
+      "name": "INIT WAVETABLE",
+      "note": "A start for the tables: DIGITAL, LFO 2 moving WT POS slowly so you hear the frames (OSC page)",
+      "p": {
+        "table": 9, "wtPos": 0.3, "fmAmount": 0, "cutoff": 12000, "lfo2Rate": 0.3, "lfo2Shape": 1, "lfo2Mode": 1,
+        "lfo2Dest": 1, "lfo2Amt": 0.4
+      }
+    },
+    {
+      "name": "INIT WARP",
+      "note": "A start for warp: SYNC on a saw, MOD ENV sweeping it on each note",
+      "p": {
+        "wtPos": 1, "fmAmount": 0, "cutoff": 9000, "warp": 1, "warpAmt": 0.2, "menvAttack": 0.001, "menvDecay": 0.5,
+        "menvSustain": 0.2, "menvRelease": 0.3, "menvDest": 7, "menvAmt": 0.5
+      }
+    },
+    {
+      "name": "INIT FILTER ENV",
+      "note": "A start for filter sweeps: LP 24 mostly closed, MOD ENV opening it, resonance up",
+      "p": {
+        "wtPos": 1, "fmAmount": 0, "cutoff": 400, "res": 0.45, "filterType": 1, "menvAttack": 0.001, "menvDecay": 0.35,
+        "menvSustain": 0.1, "menvRelease": 0.2, "menvDest": 4, "menvAmt": 0.5
+      }
+    },
+    {
+      "name": "INIT LFO SYNC",
+      "note": "A start for tempo movement: LFO 1 at 1/8 on the cutoff, LFO 2 at 1/4 on the table, both on the clock",
+      "p": {
+        "wtPos": 0.5, "fmAmount": 0.05, "cutoff": 1200, "res": 0.35, "lfoAmount": 0.6, "lfoDest": 3, "lfoShape": 0,
+        "lfoSync": 6, "lfo2Shape": 1, "lfo2Sync": 9, "lfo2Dest": 1, "lfo2Amt": 0.35
+      }
+    },
+    {
+      "name": "INIT MOD MATRIX",
+      "note": "A start for the matrix: MOD ENV to WT POS, LFO 1 to FM AMT, LFO 2 to CUTOFF in slots 1 to 3",
+      "p": {
+        "wtPos": 0.4, "fmAmount": 0.2, "lfoAmount": 0, "lfoRate": 3, "lfo2Rate": 0.5, "lfo2Amt": 0, "menvDest": 4,
+        "menvAmt": 0, "menvAttack": 0.001, "menvDecay": 0.4, "menvSustain": 0.2, "menvRelease": 0.3, "mod1Src": 1,
+        "mod1Dest": 1, "mod1Amt": 0.3, "mod2Src": 2, "mod2Dest": 2, "mod2Amt": 0.3, "mod3Src": 3, "mod3Dest": 4,
+        "mod3Amt": 0.25
+      }
+    },
+    {
+      "name": "INIT FX",
+      "note": "The defaults with the FX up: chorus, a 1/8D delay, a plate and a touch of OTT (FX page)",
+      "p": {
+        "chorusMix": 0.3, "mix": 0.25, "delaySync": 7, "feedback": 1, "reverbMix": 0.3, "reverbSize": 0.6, "ott": 0.2
+      }
+    }
+  ]
+}

@@ -1,0 +1,197 @@
+{
+  "bank": 2,
+  "title": "LEAD",
+  "about": "SPLFM-MINI1 factory library, bank 2. Each sound lists the values that differ from the core's defaults (SPLFM_PARAMS, by id); the rest are the defaults. Globals (bpm, swing, the arp, MIDI channel, scale, root, clock) are never part of a sound. Names: up to 15 characters, ASCII.",
+  "presets": [
+    {
+      "name": "SUPERSAW ANTHEM",
+      "note": "Seven detuned saws, wide, a dotted-1/8 delay and a big plate: the big-room house lead",
+      "p": {
+        "wtPos": 0.85, "octave": 0, "ratio": 1, "fmAmount": 0, "fmFeedback": 0, "opEnv": 0, "attack": 0.005,
+        "decay": 1, "sustain": 0.9, "release": 0.35, "lfoAmount": 0, "cutoff": 9000, "res": 0.1, "drive": 0.15,
+        "mix": 0.2, "delaySync": 7, "feedback": 1, "unison": 7, "detune": 0.45, "spread": 0.9, "chorusMix": 0.2,
+        "reverbMix": 0.25, "reverbSize": 0.6, "ott": 0.2, "level": 0.6, "lfo2Rate": 0.15, "lfo2Shape": 1,
+        "lfo2Mode": 1, "lfo2Dest": 1, "lfo2Amt": 0.12, "menvAttack": 0.001, "menvDecay": 0.3, "menvSustain": 0,
+        "menvRelease": 0.2, "menvDest": 1, "menvAmt": 0.15, "subLevel": 0.15
+      }
+    },
+    {
+      "name": "RAVE STAB",
+      "note": "90s jungle/rave chord stab: POLY organ-saw hits, short, with a small room and OTT",
+      "p": {
+        "wtPos": 0.75, "level": 1, "octave": 0, "ratio": 3, "fmAmount": 0.2, "fmFeedback": 0.1, "opEnv": 0.9,
+        "attack": 0.001, "decay": 0.35, "sustain": 0.1, "release": 0.2, "lfoAmount": 0, "cutoff": 5000, "res": 0.25,
+        "drive": 0.45, "mix": 0.2, "delaySync": 6, "feedback": 1, "voices": 1, "unison": 2, "detune": 0.2,
+        "spread": 0.7, "table": 2, "reverbMix": 0.2, "reverbSize": 0.35, "ott": 0.5, "menvAttack": 0.001,
+        "menvDecay": 0.25, "menvSustain": 0, "menvRelease": 0.15, "menvDest": 1, "menvAmt": -0.35, "mod1Src": 1,
+        "mod1Dest": 4, "mod1Amt": 0.25
+      }
+    },
+    {
+      "name": "NEURO LEAD",
+      "note": "DnB/dubstep lead: GROWL table swept by a 1/8T LFO 2, bent warp, LP 24 bite, OTT",
+      "p": {
+        "wtPos": 0.5, "octave": 0, "ratio": 2, "fmAmount": 0.2, "fmFeedback": 0.3, "opEnv": 0.3, "attack": 0.003,
+        "decay": 1, "sustain": 0.9, "release": 0.15, "lfoAmount": 0, "cutoff": 3500, "res": 0.4, "drive": 0.5,
+        "mix": 0.12, "delaySync": 3, "feedback": 1, "unison": 2, "detune": 0.1, "spread": 0.5, "table": 7, "warp": 2,
+        "warpAmt": 0.3, "filterType": 1, "filterDrive": 0.4, "lfo2Shape": 1, "lfo2Sync": 5, "lfo2Dest": 1,
+        "lfo2Amt": 0.4, "glideMode": 2, "glideTime": 0.04, "ott": 0.45, "menvAttack": 0.001, "menvDecay": 0.2,
+        "menvSustain": 0.2, "menvRelease": 0.15, "menvDest": 1, "menvAmt": 0.25, "subLevel": 0.2
+      }
+    },
+    {
+      "name": "SCREAMER",
+      "note": "HARMONIC table pushed hard into drive and filter drive, resonant LP 12, heavy OTT",
+      "p": {
+        "wtPos": 0.8, "octave": 0, "ratio": 2, "fmAmount": 0.15, "fmFeedback": 0.25, "opEnv": 0.2, "attack": 0.003,
+        "decay": 1, "sustain": 0.9, "release": 0.2, "lfoRate": 5.5, "lfoAmount": 0.04, "lfoDest": 1, "lfoShape": 0,
+        "cutoff": 4500, "res": 0.45, "drive": 0.85, "mix": 0.18, "delaySync": 6, "feedback": 1, "unison": 2,
+        "detune": 0.12, "spread": 0.5, "table": 6, "filterDrive": 0.6, "ott": 0.45, "lfo2Shape": 1, "lfo2Sync": 6,
+        "lfo2Dest": 1, "lfo2Amt": 0.25, "menvAttack": 0.001, "menvDecay": 0.15, "menvSustain": 0, "menvRelease": 0.1,
+        "menvDest": 1, "menvAmt": -0.3
+      }
+    },
+    {
+      "name": "GLIDE SYNC LEAD",
+      "note": "Hard-sync saw: MOD ENV sweeps the sync on every note, and every note glides",
+      "p": {
+        "wtPos": 0.85, "octave": 0, "ratio": 1, "fmAmount": 0, "fmFeedback": 0, "opEnv": 0, "attack": 0.003,
+        "decay": 1, "sustain": 0.9, "release": 0.2, "lfoAmount": 0, "cutoff": 7000, "res": 0.15, "drive": 0.35,
+        "mix": 0.15, "delaySync": 6, "feedback": 1, "warp": 1, "warpAmt": 0.25, "menvAttack": 0.001, "menvDecay": 0.45,
+        "menvSustain": 0.25, "menvRelease": 0.2, "menvDest": 7, "menvAmt": 0.6, "glideMode": 1, "glideTime": 0.08,
+        "mod1Src": 1, "mod1Dest": 1, "mod1Amt": 0.15, "lfo2Rate": 0.25, "lfo2Shape": 0, "lfo2Mode": 1, "lfo2Dest": 1,
+        "lfo2Amt": 0.1
+      }
+    },
+    {
+      "name": "FM WHISTLE",
+      "note": "Jungle whistle: a breathy sine an octave up, a touch of FM, slow vibrato, delay and plate",
+      "p": {
+        "wtPos": 0, "level": 1, "octave": 1, "ratio": 3, "fmAmount": 0.15, "fmFeedback": 0, "opEnv": 0.3,
+        "attack": 0.03, "decay": 1, "sustain": 0.9, "release": 0.3, "lfoRate": 5.5, "lfoAmount": 0.05, "lfoDest": 1,
+        "lfoShape": 0, "cutoff": 9000, "res": 0, "drive": 0, "mix": 0.25, "delaySync": 9, "feedback": 1,
+        "noiseLevel": 0.08, "noiseColor": 0.4, "noiseTrack": 0.6, "reverbMix": 0.3, "reverbSize": 0.6,
+        "menvAttack": 0.02, "menvDecay": 0.4, "menvSustain": 0.1, "menvRelease": 0.3, "menvDest": 1, "menvAmt": 0.2,
+        "lfo2Rate": 0.2, "lfo2Shape": 0, "lfo2Mode": 1, "lfo2Dest": 2, "lfo2Amt": 0.15
+      }
+    },
+    {
+      "name": "VOCAL LEAD",
+      "note": "The VOWEL table drifting on a slow LFO 2, vibrato and chorus: a voice-like line",
+      "p": {
+        "wtPos": 0.35, "octave": 0, "ratio": 1, "fmAmount": 0.05, "fmFeedback": 0, "opEnv": 0.2, "attack": 0.02,
+        "decay": 1, "sustain": 0.9, "release": 0.3, "lfoRate": 5, "lfoAmount": 0.05, "lfoDest": 1, "lfoShape": 0,
+        "cutoff": 6000, "res": 0.2, "drive": 0.25, "mix": 0.15, "delaySync": 9, "feedback": 1, "table": 4,
+        "lfo2Shape": 1, "lfo2Sync": 12, "lfo2Mode": 1, "lfo2Dest": 1, "lfo2Amt": 0.35, "glideMode": 2,
+        "glideTime": 0.05, "chorusMix": 0.25, "reverbMix": 0.15, "menvAttack": 0.03, "menvDecay": 0.3,
+        "menvSustain": 0.3, "menvRelease": 0.2, "menvDest": 4, "menvAmt": 0.2, "mod1Src": 1, "mod1Dest": 1,
+        "mod1Amt": 0.2
+      }
+    },
+    {
+      "name": "PEAK TIME",
+      "note": "Peak-time techno saw: driven, three copies, LP 24 with a long filter decay, 1/8 delay",
+      "p": {
+        "wtPos": 0.8, "octave": 0, "ratio": 1, "fmAmount": 0.05, "fmFeedback": 0, "opEnv": 0.5, "attack": 0.002,
+        "decay": 0.6, "sustain": 0.5, "release": 0.2, "lfoAmount": 0, "cutoff": 1600, "res": 0.4, "drive": 0.55,
+        "mix": 0.2, "delaySync": 6, "feedback": 1, "unison": 3, "detune": 0.2, "spread": 0.6, "filterType": 1,
+        "filterDrive": 0.35, "menvAttack": 0.001, "menvDecay": 0.6, "menvSustain": 0.2, "menvRelease": 0.2,
+        "menvDest": 4, "menvAmt": 0.45, "reverbMix": 0.12, "reverbSize": 0.4, "mod1Src": 1, "mod1Dest": 1,
+        "mod1Amt": 0.2, "lfo2Shape": 1, "lfo2Sync": 12, "lfo2Dest": 1, "lfo2Amt": 0.15, "subLevel": 0.15
+      }
+    },
+    {
+      "name": "SINE LEAD",
+      "note": "Liquid-DnB sine: an FM bite on the attack, soft vibrato and legato glide",
+      "p": {
+        "wtPos": 0, "level": 1, "octave": 0, "ratio": 1, "fmAmount": 0.3, "fmFeedback": 0.05, "opEnv": 1,
+        "attack": 0.004, "decay": 0.6, "sustain": 0.85, "release": 0.2, "lfoRate": 5, "lfoAmount": 0.04, "lfoDest": 1,
+        "lfoShape": 0, "cutoff": 8000, "res": 0, "drive": 0.1, "mix": 0.15, "delaySync": 9, "feedback": 1,
+        "glideMode": 2, "glideTime": 0.06, "reverbMix": 0.15, "menvAttack": 0.001, "menvDecay": 0.12, "menvSustain": 0,
+        "menvRelease": 0.1, "menvDest": 1, "menvAmt": 0.35, "subLevel": 0.15
+      }
+    },
+    {
+      "name": "FAT MONO",
+      "note": "Classic analog mono lead: two saws, LP 24 with an envelope sweep, glide on every note",
+      "p": {
+        "wtPos": 0.85, "octave": 0, "ratio": 1, "fmAmount": 0, "fmFeedback": 0, "opEnv": 0, "attack": 0.003,
+        "decay": 0.8, "sustain": 0.85, "release": 0.15, "lfoAmount": 0, "cutoff": 1800, "res": 0.35, "drive": 0.4,
+        "mix": 0, "unison": 2, "detune": 0.15, "spread": 0.2, "filterType": 1, "keyTrack": 0.5, "menvAttack": 0.001,
+        "menvDecay": 0.4, "menvSustain": 0.2, "menvRelease": 0.15, "menvDest": 4, "menvAmt": 0.35, "glideMode": 1,
+        "glideTime": 0.06, "mod1Src": 1, "mod1Dest": 1, "mod1Amt": 0.15, "lfo2Rate": 0.3, "lfo2Shape": 1,
+        "lfo2Mode": 1, "lfo2Dest": 1, "lfo2Amt": 0.08, "subLevel": 0.25, "subShape": 1
+      }
+    },
+    {
+      "name": "ACID LEAD",
+      "note": "The acid line an octave up: screaming resonance, a short filter snap, 1/16D delay",
+      "p": {
+        "wtPos": 0.85, "octave": 0, "ratio": 1, "fmAmount": 0.04, "fmFeedback": 0, "opEnv": 0.5, "attack": 0.002,
+        "decay": 0.3, "sustain": 0.4, "release": 0.1, "lfoAmount": 0, "cutoff": 700, "res": 0.82, "drive": 0.6,
+        "mix": 0.2, "delaySync": 4, "feedback": 1, "filterType": 1, "filterDrive": 0.3, "keyTrack": 0.4,
+        "menvAttack": 0.001, "menvDecay": 0.18, "menvSustain": 0, "menvRelease": 0.1, "menvDest": 4, "menvAmt": 0.55,
+        "glideMode": 2, "glideTime": 0.06, "mod1Src": 1, "mod1Dest": 1, "mod1Amt": 0.15, "lfo2Shape": 1,
+        "lfo2Sync": 14, "lfo2Dest": 1, "lfo2Amt": 0.1
+      }
+    },
+    {
+      "name": "METAL LEAD",
+      "note": "METAL table with a high FM ratio and a slow LFO 2 through the table: clangy, bright",
+      "p": {
+        "wtPos": 0.4, "octave": 0, "ratio": 8, "fmAmount": 0.22, "fmFeedback": 0.1, "opEnv": 0.6, "attack": 0.002,
+        "decay": 0.8, "sustain": 0.7, "release": 0.3, "lfoAmount": 0, "cutoff": 8000, "res": 0.15, "drive": 0.3,
+        "mix": 0.2, "delaySync": 9, "feedback": 1, "table": 8, "lfo2Rate": 0.3, "lfo2Shape": 1, "lfo2Mode": 1,
+        "lfo2Dest": 1, "lfo2Amt": 0.3, "reverbMix": 0.2, "reverbSize": 0.5, "level": 0.4, "menvAttack": 0.001,
+        "menvDecay": 0.2, "menvSustain": 0, "menvRelease": 0.15, "menvDest": 2, "menvAmt": 0.4
+      }
+    },
+    {
+      "name": "WARP LEAD",
+      "note": "Digital: the DIGITAL table with SYNC warp riding a 1/4 triangle, slide, 1/8D delay",
+      "p": {
+        "wtPos": 0.55, "octave": 0, "ratio": 1, "fmAmount": 0.1, "fmFeedback": 0.1, "opEnv": 0.3, "attack": 0.003,
+        "decay": 1, "sustain": 0.85, "release": 0.2, "lfoAmount": 0, "cutoff": 8000, "res": 0.2, "drive": 0.3,
+        "mix": 0.2, "delaySync": 7, "feedback": 1, "table": 9, "warp": 1, "warpAmt": 0.2, "lfo2Shape": 1,
+        "lfo2Sync": 9, "lfo2Dest": 7, "lfo2Amt": 0.4, "glideMode": 2, "glideTime": 0.05, "chorusMix": 0.15,
+        "menvAttack": 0.001, "menvDecay": 0.25, "menvSustain": 0.1, "menvRelease": 0.15, "menvDest": 1, "menvAmt": 0.3,
+        "mod1Src": 3, "mod1Dest": 4, "mod1Amt": 0.15
+      }
+    },
+    {
+      "name": "GLASS LEAD",
+      "note": "GLASS table an octave up with a 1/4 delay and a large plate: a sparkling top line",
+      "p": {
+        "wtPos": 0.5, "octave": 1, "ratio": 1, "fmAmount": 0.1, "fmFeedback": 0, "opEnv": 0.5, "attack": 0.01,
+        "decay": 0.9, "sustain": 0.6, "release": 0.5, "lfoAmount": 0, "cutoff": 12000, "res": 0.1, "drive": 0.05,
+        "mix": 0.3, "delaySync": 9, "feedback": 2, "table": 13, "reverbMix": 0.4, "reverbSize": 0.75, "level": 0.65,
+        "lfo2Rate": 0.18, "lfo2Shape": 1, "lfo2Mode": 1, "lfo2Dest": 1, "lfo2Amt": 0.3, "menvAttack": 0.001,
+        "menvDecay": 0.3, "menvSustain": 0, "menvRelease": 0.2, "menvDest": 2, "menvAmt": 0.3
+      }
+    },
+    {
+      "name": "DUBSTEP LEAD",
+      "note": "GROWL table with BEND- warp moved in 1/16ths by LFO 2, filter drive and heavy OTT",
+      "p": {
+        "wtPos": 0.65, "octave": 0, "ratio": 1, "fmAmount": 0.25, "fmFeedback": 0.35, "opEnv": 0.2, "attack": 0.003,
+        "decay": 1, "sustain": 0.9, "release": 0.15, "lfoAmount": 0, "cutoff": 5000, "res": 0.35, "drive": 0.6,
+        "mix": 0, "unison": 2, "detune": 0.15, "spread": 0.6, "table": 7, "warp": 3, "warpAmt": 0.35,
+        "filterDrive": 0.5, "lfo2Shape": 2, "lfo2Sync": 3, "lfo2Dest": 7, "lfo2Amt": 0.45, "ott": 0.55,
+        "menvAttack": 0.001, "menvDecay": 0.2, "menvSustain": 0.3, "menvRelease": 0.15, "menvDest": 1, "menvAmt": 0.3,
+        "subLevel": 0.2
+      }
+    },
+    {
+      "name": "WIDE SQUARE",
+      "note": "Four detuned squares with a slow pulse-width sweep, a little bent warp and chorus: wide and hollow",
+      "p": {
+        "wtPos": 0.5, "octave": 0, "ratio": 1, "fmAmount": 0, "fmFeedback": 0, "opEnv": 0, "attack": 0.005, "decay": 1,
+        "sustain": 0.9, "release": 0.3, "lfoRate": 0.5, "lfoAmount": 0.3, "lfoDest": 0, "lfoShape": 1, "cutoff": 6000,
+        "res": 0.1, "drive": 0.15, "mix": 0.15, "delaySync": 9, "feedback": 1, "unison": 4, "detune": 0.3, "spread": 1,
+        "table": 1, "chorusMix": 0.3, "reverbMix": 0.15, "level": 0.45, "menvAttack": 0.001, "menvDecay": 0.3,
+        "menvSustain": 0, "menvRelease": 0.2, "menvDest": 4, "menvAmt": 0.25, "lfo2Rate": 0.1, "lfo2Shape": 1,
+        "lfo2Mode": 1, "lfo2Dest": 7, "lfo2Amt": 0.1, "warp": 2
+      }
+    }
+  ]
+}
