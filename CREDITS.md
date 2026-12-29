@@ -1,13 +1,13 @@
 # Credits
 
-SPLFM is made by **SPLNTR** (splntrAVdesigns), MPL-2.0. Its sound engine comes from SPLFM Mini in the
+SPLFM-MINI1 is made by **SPLNTR** (splntrAVdesigns), MPL-2.0. Its sound engine comes from SPLFM Mini in the
 [SPLNTR Lab](https://www.splntr-microtools.com/lab).
 
 It is built on:
 
 - **[fm1-base](https://github.com/charlesvestal/fm1-base)** by Charles Vestal and contributors (MPL-2.0): the platform
   layer (screen, panel, audio, MIDI, storage, the screen reader), the host simulator, the browser emulator, the
-  build and the installer. SPLFM's `app/` started as fm1-base's `template/`. See `base/CREDITS.md` for everyone in it.
+  build and the installer. SPLFM-MINI1's `app/` started as fm1-base's `template/`. See `base/CREDITS.md` for everyone in it.
 - **[felucca-bsp](https://github.com/hugelton/felucca-bsp)** by Leo Kuroshita and contributors (MPL-2.0): the chip,
   the board, the update loader and the packaging, from his firmware [Felucca](https://github.com/hugelton/Felucca).
 - **fm1-base's own Bluetooth stack** (`ble_stack = "own"`) by Henri David, from
@@ -19,4 +19,4 @@ It is built on:
 Thanks to the FM-1 community (r/MVaveFM1, The Firmware Hub, the Elektronauts FM-1 thread) for the reverse
 engineering and tools this rests on.
 
-M-VAVE and FM-1 are trademarks of their owners. SPLFM is not affiliated with or endorsed by M-VAVE.
+M-VAVE and FM-1 are trademarks of their owners. SPLFM-MINI1 is not affiliated with or endorsed by M-VAVE.
