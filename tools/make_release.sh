@@ -4,7 +4,8 @@
 # Builds SPLFM-MINI1's release package from a clean tree:
 #   tools/make_release.sh 1.0.0-beta1
 # runs the tests, builds the release package (./build.sh --release VERSION) and gathers it with its checksums,
-# firmware.json, the licences, credits, changelog, README and manual into dist/splfm-mini1-VERSION/ and a .zip beside it.
+# firmware.json, the licences, credits, changelog, README and manual into dist/splfm-mini1-VERSION/ and a .zip beside it,
+# and the install page's files (make_site.py) into dist/splfm-mini1-VERSION-site/.
 # (Until GitHub Actions is back, this is the release; the signed, attested one comes from .github/workflows/release.yml.)
 set -eu
 cd "$(dirname "$0")/.."
@@ -33,7 +34,11 @@ cp app/docs/MANUAL.md app/docs/SYSEX.md "$OUT/docs/"
 cp app/docs/img/* "$OUT/docs/img/"
 printf '%s\n' "SPLFM-MINI1 $VERSION" "commit $COMMIT" "built $(date -u +%Y-%m-%dT%H:%M:%SZ)" > "$OUT/BUILD.txt"
 (cd "$OUT" && find . -type f ! -name SHA256SUMS | sed 's|^\./||' | LC_ALL=C sort | xargs sha256sum > SHA256SUMS)
+# the install page's files (fm1-base's installer, the package, m-bootloader) for splntr-web's
+# npm run sync:splfm-install: dist/splfm-mini1-VERSION-site/
+rm -rf "$OUT-site"
+"$PY" base/tools/make_site.py app "$PKG" "$VERSION" "$OUT-site" >/dev/null
 (cd dist && zip -qr "splfm-mini1-$VERSION.zip" "splfm-mini1-$VERSION")
 (cd dist && sha256sum "splfm-mini1-$VERSION.zip" > "splfm-mini1-$VERSION.zip.sha256")
-echo "release  $OUT/ and $OUT.zip (commit $COMMIT)"
+echo "release  $OUT/ and $OUT.zip, the install page's files in $OUT-site/ (commit $COMMIT)"
 grep "splfm-mini1-$VERSION.fwsc" "$OUT/SHA256SUMS"

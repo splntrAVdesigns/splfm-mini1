@@ -58,7 +58,7 @@ dialog doesn't return the file, use its command line:
 
     sudo /Applications/M-Flasher.app/Contents/MacOS/M-Flasher firmware --restart splfm-mini1-X.Y.Z.fwsc
 
-SPLFM-MINI1's own installer page is coming to splntr-microtools.com/lab/fm1. To go back to stock, restore your
+SPLFM-MINI1's own install page is splntr-microtools.com/lab/splfm-mini1/install. To go back to stock, restore your
 M-Flasher backup, or install M-VAVE's package the same way (or M-VAVE's FM1 Workbench).
 
 ## Identity
