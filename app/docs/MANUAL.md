@@ -79,8 +79,8 @@ view. ENV, LFO and FX still open their pages directly too.
 
 **Unison** plays up to 7 copies of each note, **detuned** up to 50 cents apart and **spread** from left to right.
 In POLY a note has 4 copies at most, so a full chord stays within the FM-1's CPU; the knob shows "7 >4" when it is
-past that. The website's presets are MONO with one copy, as on the Lab page; presets 11 to 13 (Init Poly, Init
-Unison, Init Eco) start from the others.
+past that. The library's INIT templates in bank 8 (Init Poly, Init Unison, Init Eco and the rest) are starting
+points for these voice modes.
 
 ![The VOICE page: four notes of POLY 4, each lit, and four unison copies spread wide](img/screen-voice.png "The VOICE page")
 
@@ -183,7 +183,7 @@ CPU, the share of its time the sound takes.
 | Control | What it does |
 | --- | --- |
 | Keys | Play SPLFM, louder the harder they land. Each key also sends its note with its velocity over USB and Bluetooth, on channel 1. Press a held key harder to send aftertouch. In MONO one note sounds at a time (the last key pressed); POLY and ECO play chords (see Voices). |
-| GLO | GLOBAL, then ARP, then the Play view. |
+| GLO | GLOBAL, then ARP, then BANKS, then the Play view. |
 | ARP | The arp: OFF, ON (lit), LATCH (half-lit). |
 | SEQ | The SEQ page (again: the Play view). |
 | PLAY | Starts and stops the sequencer, on any page. Lit green while it plays (red during step entry). |
@@ -193,7 +193,7 @@ CPU, the share of its time the sound takes.
 | HOME | The Play view, and from it back to the last page. |
 | K1 – K4 | The page's four knobs. On the Play view they're the last page's, and the value shows by the note. |
 | SELECT · ALGO | The page's two switches. On the Play view, SELECT shows the scope and bars, the scope, or the bars, and ALGO picks the displays' colors (below). |
-| PRESET | Picks one of the 13 presets on any page: the Lab page's ten (Init, Sub Bass, Glass Pluck, Wobble, Air Pad, Acid Line, FM Bell, Hollow Lead, Reese Growl and Shimmer), then Init Poly, Init Unison and Init Eco. A new preset starts from its own settings. |
+| PRESET | Steps through the 16 sounds of the bank you're in, on any page, and wraps round (in a user bank, only its filled slots). The header shows the sound's tag, `B1-03` for the factory library, `U1-03` for your own. To change bank, open BANKS (GLO three times) and turn PRESET there. A fresh FM-1 starts on B1-01 SUB BASS. |
 | OCT− · OCT+ | Set the keys' octave, from −2 to +2. Each preset has its own octave too. |
 | MASTER | Sets the volume. |
 | SAVE | Press: saves the settings (the octave, the preset, the colors, whether Bluetooth is on or off, the global settings and the pattern); lit while there's something to save. Hold: saves the sound as a patch in one of the 128 user slots (see Saving). |
@@ -224,8 +224,8 @@ number ("REESE GROWL 2"); saving over its own slot keeps its name. Saving takes 
 it. The global settings (tempo, swing, the arp, the MIDI channel and the clock, the scale) aren't part of a patch:
 they stay as they are when you change patches.
 
-PRESET steps through the factory presets, then the slots you've filled; the header shows USER U1-03 for one of
-yours. Your banks are also files for the companion page (bank1 to bank8), to back them up or copy them to another
+Pick a user bank (U1 to U8) on the BANKS page; PRESET then steps through its filled slots, and the header shows
+USER U1-03 for one of yours. Your banks are also files for the companion page (bank1 to bank8), to back them up or copy them to another
 FM-1.
 
 ![The save screen](img/screen-save.png "The save screen")
