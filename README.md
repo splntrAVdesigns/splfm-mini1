@@ -6,8 +6,9 @@ version on the Lab page, so a sound plays the same on both.
 
 ![The Play view](app/docs/img/screen-play.png "The Play view")
 
-**Status: pre-alpha, for testers only.** Phases F2 (the engine), F3 (the screen, presets and storage) and F4 (the
-sequencer and arp) are done and tested on hardware. Next is F5: the release package, a web installer and the docs.
+**Status: 1.0.0-beta1, for testers.** The engine, the screen, the 128-sound library, user slots, the sequencer
+and arp, and the Lab link are done and tested on hardware. What changed: [CHANGELOG.md](CHANGELOG.md). Coming next:
+an install page on splntr-microtools.com, a quickstart and a recovery guide.
 
 ## What it does
 
@@ -40,7 +41,8 @@ The full guide is the [manual](app/docs/MANUAL.md). The Lab link's protocol is i
 
 ## Build, test and install
 
-- **Build and install:** [BUILDING.md](BUILDING.md). `./build.sh` makes `app/build/splfm-mini1.fwsc`;
+- **Build and install:** [BUILDING.md](BUILDING.md). A release package (`tools/make_release.sh`) holds the `.fwsc`,
+  `SHA256SUMS`, the manual, the changelog and the licences. `./build.sh` makes `app/build/splfm-mini1.fwsc`;
   `./build.sh --web` makes the browser emulator, which the site serves at `/lab/splfm-mini1`.
 - **Tests:** `tests/run_tests.sh` (the core against the browser's sample by sample, the screen and button scenarios,
   SysEx and the library). GitHub Actions is paused for now, so the tests run locally before each pull request.

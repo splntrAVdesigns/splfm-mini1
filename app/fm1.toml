@@ -20,7 +20,7 @@ licence = "MPL-2.0"
 credits = "Built on fm1-base (Charles Vestal) and felucca-bsp (Leo Kuroshita), MPL-2.0."
 # firmware.json, for firmware hubs (base/docs/FIRMWARE-JSON.md)
 author = "SPLNTR"
-description = "SPLFM-MINI1, the FM wavetable synth from the SPLNTR Lab, as firmware for the M-VAVE FM-1. Pre-alpha: the SPLFM-MINI1 engine with POLY 4 / ECO 8, unison, sub and noise; the Lab's ten presets; the Lab's pages on the knobs, and a live oscilloscope view."
+description = "SPLFM-MINI1, the FM wavetable synth from the SPLNTR Lab, as firmware for the M-VAVE FM-1. FM and 16 wavetables with warp, POLY 4 / ECO 8 with unison, a multimode filter, two LFOs, a mod matrix, chorus, delay, reverb and OTT; 128 factory sounds in 8 banks and 128 user slots; an arp and a 16-step sequencer with MIDI clock; and a two-way link with the SPLNTR Lab page."
 tags = ["synth"]
 install = "https://www.splntr-microtools.com/lab/fm1"
 site = "https://www.splntr-microtools.com/lab"
