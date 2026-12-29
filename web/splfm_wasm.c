@@ -111,6 +111,10 @@ EXPORT("seq_step") void w_seq_step(int i, int note, int acc)   /* note -1: a res
 }
 EXPORT("seq_len") void w_seq_len(int len) { splfm_seq_len(&syn, len < 1 ? 1u : (uint32_t)len); }
 EXPORT("seq_run") void w_seq_run(int on) { splfm_seq_run(&syn, on); }
+/* an outside clock (MIDI clock, 24 a beat; the Lab's CLOCK IN): ext(1), then each tick with ext_tick, `at` frames into
+ * the next play() block and `len` its length in frames (0: not known yet); ext(0): the tempo's clock again */
+EXPORT("ext") void w_ext(int on) { splfm_ext(&syn, on); }
+EXPORT("ext_tick") void w_ext_tick(float at, float len) { splfm_ext_tick(&syn, at, len); }
 EXPORT("play") void w_play(int n)         /* the whole block (n frames, 1..128) with the player, into out() */
 {
     if (n > 0 && n <= (int)SPLFM_BLOCK)
