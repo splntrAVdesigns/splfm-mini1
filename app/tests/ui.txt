@@ -9,7 +9,7 @@ wait 30
 midi 90 30 64
 wait 400
 shot ui-play.png
-# the pages: EDIT OSC, SEL FM, ENV ENV, LFO LFO, FX FX; the same button again: the Play view
+# the pages: EDIT OSC, SEL the next module (FM from OSC), ENV ENV, LFO LFO, FX FX; ENV/LFO/FX again: their next page
 tap EDIT
 wait 30
 expect page 1
@@ -418,7 +418,7 @@ wait 30
 expect lit_rec 0
 tap SEQ
 wait 30
-# Phase F2b: VOICE, OSC's second page (EDIT on OSC); EDIT again: the Play view
+# Phase F2b: VOICE, OSC's second page (EDIT on OSC); EDIT past SUB wraps to OSC
 midi 80 30 00
 wait 30
 core_preset 8
@@ -481,8 +481,61 @@ midi B0 7B 00
 wait 30
 tap EDIT
 wait 30
-expect page 0
+expect page 1
+# SEL cycles the modules: OSC -> FM -> ENV -> LFO -> FX -> OSC; EDIT the open module's pages, wrapping
+tap SEL
+wait 30
+expect page 2
 tap EDIT
+wait 30
+expect page 2
+tap SEL
+wait 30
+expect page 3
+tap EDIT
+wait 30
+expect page 9
+tap EDIT
+wait 30
+expect page 3
+tap SEL
+wait 30
+expect page 4
+tap EDIT
+wait 30
+expect page 11
+tap EDIT
+wait 30
+expect page 10
+tap EDIT
+wait 30
+expect page 4
+tap SEL
+wait 30
+expect page 5
+tap EDIT
+wait 30
+expect page 8
+tap EDIT
+wait 30
+expect page 12
+tap SEL
+wait 30
+expect page 1
+tap SEL
+wait 30
+expect page 2
+# from GLO (or the Play view) SEL lands on OSC, not the next module
+tap GLO
+wait 30
+expect page 13
+tap SEL
+wait 30
+expect page 1
+tap HOME
+wait 30
+expect page 0
+tap SEL
 wait 30
 expect page 1
 # ENV again: MOD ENV (A D S R on K1-K4, its target on SELECT, its amount on ALGO), then the Play view

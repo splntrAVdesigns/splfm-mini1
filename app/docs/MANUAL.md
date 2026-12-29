@@ -45,16 +45,21 @@ SPLFM-MINI1 wordmark. The keys play over it, and any button or knob ends it. The
 The **pages** are the Lab's five tabs. Each has the Lab's display on top, the four knobs K1 to K4 under it, and the
 page's two switches on SELECT and ALGO.
 
+**Moving around:** **SEL** steps through the five modules, OSC → FM → ENV → LFO → FX and round to OSC (from the Play
+view, GLO, SEQ or BANKS it opens OSC). **EDIT** steps through the open module's own pages and wraps to its first: OSC →
+VOICE → SUB, ENV → MOD ENV, LFO → LFO 2 → MATRIX, FX → FILTER → SPACE (FM has one page). **HOME** leaves for the Play
+view. ENV, LFO and FX still open their pages directly too.
+
 | Page | Button | Display | K1 – K4 | SELECT · ALGO |
 | --- | --- | --- | --- | --- |
-| OSC | EDIT | The table's frames, the frame WT POS picks lit in front (warped as it sounds) | WT pos, semi, fine, level | Table · warp |
-| FM | SEL | The modulator (dotted) bending the carrier | Ratio, amount, feedback, op env | Glide mode · glide time |
+| OSC | EDIT, or SEL | The table's frames, the frame WT POS picks lit in front (warped as it sounds) | WT pos, semi, fine, level | Table · warp |
+| FM | SEL from OSC | The modulator (dotted) bending the carrier | Ratio, amount, feedback, op env | Glide mode · glide time |
 | ENV | ENV | The amp envelope's curve | Attack, decay, sustain, release | Retrigger · – |
 | LFO | LFO | The LFO's waveform, a dot moving at its rate, and its note value when synced | Rate, amount, sync, BPM | Destination · shape |
 | LFO 2 | LFO twice | LFO 2's waveform and where it is (the latest note's, in RETRIG), its note value when synced, and its route | Rate, sync, shape, mode | Target · amount |
 | FX | FX | The X/Y pad (drive across, delay mix up) and the filter's curve | Cutoff, res, drive (X), delay mix (Y) | Delay time · feedback |
-| VOICE | EDIT twice | The voices, lit with their notes while they sound, and the unison copies across the stereo field | Unison, detune, spread, warp amount | Mode (MONO, POLY 4, ECO 8) · octave |
-| SUB | EDIT three times | The sub's wave under the note's, and the noise, brighter or darker with its color | Sub level, noise level, noise color, key tracking | Sub octave (−1, −2) · sub wave (sine, square) |
+| VOICE | EDIT on OSC | The voices, lit with their notes while they sound, and the unison copies across the stereo field | Unison, detune, spread, warp amount | Mode (MONO, POLY 4, ECO 8) · octave |
+| SUB | EDIT on VOICE | The sub's wave under the note's, and the noise, brighter or darker with its color | Sub level, noise level, noise color, key tracking | Sub octave (−1, −2) · sub wave (sine, square) |
 | MOD ENV | ENV twice | The MOD ENV's curve (upside down for a negative amount) and where it goes | Attack, decay, sustain, release | Target · amount |
 | MATRIX | LFO three times | The 8 slots: source > target, and each amount as a bar from the middle; the slot on the knobs is framed | The slot's source, target, amount · – | Slot · – |
 | SPACE | FX three times | The reverb's tail to scale (its height the mix, its length the size, the chorus's sway on it), OTT's three bands' gains live, and the delay's note value when synced | Chorus, reverb, size, OTT | Delay sync · chorus rate |
@@ -74,8 +79,8 @@ page's two switches on SELECT and ALGO.
 
 **Unison** plays up to 7 copies of each note, **detuned** up to 50 cents apart and **spread** from left to right.
 In POLY a note has 4 copies at most, so a full chord stays within the FM-1's CPU; the knob shows "7 >4" when it is
-past that. The website's presets are MONO with one copy, as on the Lab page; presets 11 to 13 (Init Poly, Init
-Unison, Init Eco) start from the others.
+past that. The library's INIT templates in bank 8 (Init Poly, Init Unison, Init Eco and the rest) are starting
+points for these voice modes.
 
 ![The VOICE page: four notes of POLY 4, each lit, and four unison copies spread wide](img/screen-voice.png "The VOICE page")
 
@@ -178,15 +183,17 @@ CPU, the share of its time the sound takes.
 | Control | What it does |
 | --- | --- |
 | Keys | Play SPLFM, louder the harder they land. Each key also sends its note with its velocity over USB and Bluetooth, on channel 1. Press a held key harder to send aftertouch. In MONO one note sounds at a time (the last key pressed); POLY and ECO play chords (see Voices). |
-| GLO | GLOBAL, then ARP, then the Play view. |
+| GLO | GLOBAL, then ARP, then BANKS, then the Play view. |
 | ARP | The arp: OFF, ON (lit), LATCH (half-lit). |
 | SEQ | The SEQ page (again: the Play view). |
 | PLAY | Starts and stops the sequencer, on any page. Lit green while it plays (red during step entry). |
-| EDIT · SEL · ENV · LFO · FX | Open the OSC, FM, ENV, LFO and FX pages. Press the open page's button again for the Play view; EDIT goes OSC, VOICE, SUB, then the Play view; FX goes FX, FILTER, SPACE, then the Play view; ENV goes ENV, MOD ENV; LFO goes LFO, LFO 2, MATRIX. |
+| SEL | The next module: OSC → FM → ENV → LFO → FX → OSC (from a page that isn't a module's, OSC). |
+| EDIT | The open module's next page, wrapping: OSC → VOICE → SUB, ENV → MOD ENV, LFO → LFO 2 → MATRIX, FX → FILTER → SPACE (from a page that isn't a module's, OSC). |
+| ENV · LFO · FX | Open the ENV, LFO and FX pages. Again: ENV goes ENV, MOD ENV; LFO goes LFO, LFO 2, MATRIX; FX goes FX, FILTER, SPACE; then the Play view. |
 | HOME | The Play view, and from it back to the last page. |
 | K1 – K4 | The page's four knobs. On the Play view they're the last page's, and the value shows by the note. |
 | SELECT · ALGO | The page's two switches. On the Play view, SELECT shows the scope and bars, the scope, or the bars, and ALGO picks the displays' colors (below). |
-| PRESET | Picks one of the 13 presets on any page: the Lab page's ten (Init, Sub Bass, Glass Pluck, Wobble, Air Pad, Acid Line, FM Bell, Hollow Lead, Reese Growl and Shimmer), then Init Poly, Init Unison and Init Eco. A new preset starts from its own settings. |
+| PRESET | Steps through the 16 sounds of the bank you're in, on any page, and wraps round (in a user bank, only its filled slots). The header shows the sound's tag, `B1-03` for the factory library, `U1-03` for your own. To change bank, open BANKS (GLO three times) and turn PRESET there. A fresh FM-1 starts on B1-01 SUB BASS. |
 | OCT− · OCT+ | Set the keys' octave, from −2 to +2. Each preset has its own octave too. |
 | MASTER | Sets the volume. |
 | SAVE | Press: saves the settings (the octave, the preset, the colors, whether Bluetooth is on or off, the global settings and the pattern); lit while there's something to save. Hold: saves the sound as a patch in one of the 128 user slots (see Saving). |
@@ -213,12 +220,12 @@ save.
 4. Press **SAVE** to save it there. Any other button cancels, and nothing is saved.
 
 A saved patch keeps the name of the sound it came from. When another slot already has that name, it gets the next
-number ("REESE GROWL 2"); saving over its own slot keeps its name. Saving takes a moment, and the sound pauses for
-it. The global settings (tempo, swing, the arp, the MIDI channel and the clock, the scale) aren't part of a patch:
+number ("REESE GROWL 2"); saving over its own slot keeps its name. Saving takes a moment, and the sound keeps
+playing while it does. The global settings (tempo, swing, the arp, the MIDI channel and the clock, the scale) aren't part of a patch:
 they stay as they are when you change patches.
 
-PRESET steps through the factory presets, then the slots you've filled; the header shows USER U1-03 for one of
-yours. Your banks are also files for the companion page (bank1 to bank8), to back them up or copy them to another
+Pick a user bank (U1 to U8) on the BANKS page; PRESET then steps through its filled slots, and the header shows
+USER U1-03 for one of yours. Your banks are also files for the companion page (bank1 to bank8), to back them up or copy them to another
 FM-1.
 
 ![The save screen](img/screen-save.png "The save screen")

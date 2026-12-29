@@ -36,8 +36,8 @@ static const page_t PAGES[PG_N] = {
     {"SEQ", "STEP SEQUENCER", {-1, -1, -1, -1}, {-1, -1}},   /* (its knobs are the pattern's: seq_knob) */
     {"BANKS", "PRESET BANKS", {-1, -1, -1, -1}, {-1, -1}},   /* (GLO's third page: PRESET picks the bank) */
 };
-/* the button that opens each page (pressed again, or HOME: the Play view). VOICE and SUB are OSC's second and
- * third pages: EDIT goes OSC -> VOICE -> SUB -> the Play view */
+/* the button that opens each page (pressed again, or HOME: the Play view). EDIT and SEL are handled first, in
+ * ui_button: SEL cycles the five modules and EDIT the open module's pages (module_step) */
 static const uint8_t PAGE_BTN[PG_N] = {B_HOME, B_EDIT, B_SEL, B_ENV, B_LFO, B_FX, 0xFFu, 0xFFu, 0xFFu, 0xFFu, 0xFFu, 0xFFu,
                                        0xFFu, B_GLO, 0xFFu, B_SEQ, 0xFFu};
 /* the second (and third) pages: FILTER is FX's, MOD ENV is ENV's, LFO 2 and MATRIX are LFO's, VOICE and SUB EDIT's. Each
@@ -1685,18 +1685,51 @@ static void ui_init(void)              /* (every start: the host simulator's reb
 }
 
 /* -------------------------------------------------------------- the input --- */
+/* SEL steps through the five modules, OSC -> FM -> ENV -> LFO -> FX -> OSC (from any other page: OSC). EDIT steps
+ * through the open module's pages and wraps to its first (FM has one page: nothing); from any other page: OSC */
+static const uint8_t MODULES[5] = {PG_OSC, PG_FM, PG_ENV, PG_LFO, PG_FX};
+static const uint8_t MOD_PAGES[5][3] = {
+    {PG_OSC, PG_VOICE, PG_SUB}, {PG_FM, 0, 0}, {PG_ENV, PG_MENV, 0}, {PG_LFO, PG_LFO2, PG_MATRIX}, {PG_FX, PG_FILTER, PG_SPACE},
+};
+static const uint8_t MOD_NPAGES[5] = {3, 1, 2, 3, 3};
+
+static int module_of(uint32_t pgi)      /* 0..4, or -1: not a module's page */
+{
+    uint32_t m, par = page_parent(pgi);
+    for (m = 0; m < 5u; m++)
+        if (MODULES[m] == par)
+            return (int)m;
+    return -1;
+}
+
+static uint32_t module_step(uint32_t k)   /* the page SEL or EDIT opens */
+{
+    int m = module_of(pg.page);
+    uint32_t j;
+    if (m < 0)
+        return PG_OSC;
+    if (k == B_SEL)
+        return MODULES[(m + 1) % 5];
+    for (j = 0; j < MOD_NPAGES[m]; j++)
+        if (MOD_PAGES[m][j] == pg.page)
+            break;
+    return MOD_PAGES[m][(j + 1u) % MOD_NPAGES[m]];
+}
+
 static int ui_button(uint32_t k)        /* 1: it was a page's or the Play view's */
 {
     uint32_t i;
+    if (k == B_SEL || k == B_EDIT) {
+        pg.page = pg.last_page = (uint8_t)module_step(k);
+        pg.detail = 0;
+        if (ann_on())
+            ann_say(PAGES[pg.page].tab, 0, ANN_NOW);
+        ui.redraw = 1;
+        return 1;
+    }
     for (i = 0; i < PG_N; i++)
         if (PAGE_BTN[i] == k) {
-            if (i == PG_OSC && pg.page == PG_OSC)   /* EDIT again: OSC's second page, then its third */
-                pg.page = pg.last_page = PG_VOICE;
-            else if (i == PG_OSC && pg.page == PG_VOICE)
-                pg.page = pg.last_page = PG_SUB;
-            else if (i == PG_OSC && pg.page == PG_SUB)
-                pg.page = PG_PLAY;
-            else if (i == PG_FX && pg.page == PG_FX)   /* FX again: its second page, FILTER */
+            if (i == PG_FX && pg.page == PG_FX)   /* FX again: its second page, FILTER */
                 pg.page = pg.last_page = PG_FILTER;
             else if (i == PG_FX && pg.page == PG_FILTER)   /* FX a third time: SPACE */
                 pg.page = pg.last_page = PG_SPACE;
