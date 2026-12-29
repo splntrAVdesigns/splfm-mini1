@@ -220,8 +220,8 @@ save.
 4. Press **SAVE** to save it there. Any other button cancels, and nothing is saved.
 
 A saved patch keeps the name of the sound it came from. When another slot already has that name, it gets the next
-number ("REESE GROWL 2"); saving over its own slot keeps its name. Saving takes a moment, and the sound pauses for
-it. The global settings (tempo, swing, the arp, the MIDI channel and the clock, the scale) aren't part of a patch:
+number ("REESE GROWL 2"); saving over its own slot keeps its name. Saving takes a moment, and the sound keeps
+playing while it does. The global settings (tempo, swing, the arp, the MIDI channel and the clock, the scale) aren't part of a patch:
 they stay as they are when you change patches.
 
 Pick a user bank (U1 to U8) on the BANKS page; PRESET then steps through its filled slots, and the header shows
