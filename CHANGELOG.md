@@ -38,7 +38,10 @@ identity; the version on the screen and in the file name tells them apart.
 - The pages move with the sound while notes play: OSC's front wave follows the wavetable position as it plays (LFO
   and matrix included), rises and falls with the amp envelope and lights the nearest frame of the bank behind it,
   with a level meter and a tick for each note's place in the table; FM's curve follows the FM amount as it plays,
-  with a playhead; ENV, MOD ENV and the LFOs have playheads, with a dot for each other note sounding in POLY.
+  with a sample-clock phase guide; ENV, MOD ENV and the LFOs have playheads, with a dot for each other note sounding in POLY.
+- Live screens use coherent voice snapshots, actual effective warp/FM feedback and band-limited frames.
+  Fast LFOs show modulation level rather than an aliased phase sweep on the 30 Hz LCD. The Lab receives versioned
+  visual telemetry; the audio synthesis and preset formats are unchanged.
 
 ### The SPLNTR Lab link
 

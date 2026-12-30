@@ -93,6 +93,16 @@ EXPORT("frame") float *w_frame(int f)
         fbuf[i] = (float)src[i];
     return fbuf;
 }
+/* The three band-limited levels used by the oscillator, without altering playback memory. */
+EXPORT("frame_mip") float *w_frame_mip(int f, int mip)
+{
+    uint32_t i, k = (uint32_t)(f < 0 ? 0 : f >= (int)SPLFM_WT_FRAMES ? (int)SPLFM_WT_FRAMES - 1 : f);
+    uint32_t m = (uint32_t)(mip < 0 ? 0 : mip >= (int)SPLFM_WT_MIPS ? (int)SPLFM_WT_MIPS - 1 : mip);
+    const splfm_wt_t *src = wt + (m * SPLFM_WT_FRAMES + k) * (SPLFM_WT_SIZE + 1u);
+    for (i = 0; i < SPLFM_WT_SIZE; i++)
+        fbuf[i] = (float)src[i];
+    return fbuf;
+}
 EXPORT("param_id") const char *w_param_id(int i)   /* parameter i's id ("bpm"), a NUL-ended string in memory; 0 past the end */
 {
     return i >= 0 && i < (int)SPLFM_NPARAM ? SPLFM_PARAMS[i].id : 0;
@@ -150,6 +160,39 @@ EXPORT("viz") float *w_viz(void)
         o[6] = cycles(v->l2_phase);
     }
     return viz;
+}
+/* v2 retains the first 64 fields; 5..7 are table and actual LFO rates.
+ * 64+9k: warp factor, feedback, frequency, voice age (24 bits), slowed guide,
+ * actual carrier phase, actual LFO2 value, warp mode and mip level.
+ * 136..137: actual global LFO values (including sample-and-hold). */
+static float viz2[138];
+EXPORT("viz_mask") int w_viz_mask(void) { return (int)syn.viz.on; }
+EXPORT("viz_age") int w_viz_age(void) { return (int)(syn.v[syn.last % SPLFM_MAX_VOICES].age & 0xffffffu); }
+EXPORT("viz2") float *w_viz2(void)
+{
+    splfm_viz_t v;
+    uint32_t k;
+    splfm_viz_read(&syn, &v);
+    viz2[0] = (float)v.on;
+    viz2[1] = (float)v.last;
+    viz2[2] = splfm_freq(&syn);
+    viz2[3] = v.lfo1;
+    viz2[4] = v.lfo2;
+    viz2[5] = (float)v.table;
+    viz2[6] = v.lfo1_rate;
+    viz2[7] = v.lfo2_rate;
+    for (k = 0; k < SPLFM_MAX_VOICES; k++) {
+        float *o = viz2 + 8u + 7u*k, *x = viz2 + 64u + 9u*k;
+        o[0] = v.voice[k].wt; o[1] = v.voice[k].index; o[2] = v.voice[k].env;
+        o[3] = (float)v.voice[k].stage; o[4] = v.voice[k].menv;
+        o[5] = (float)v.voice[k].mstage; o[6] = v.voice[k].l2;
+        x[0] = v.voice[k].wk; x[1] = v.voice[k].fb; x[2] = v.voice[k].freq;
+        x[3] = (float)(v.voice[k].age & 0xffffffu); x[4] = v.voice[k].guide;
+        x[5] = v.voice[k].carrier_phase; x[6] = v.voice[k].l2_value;
+        x[7] = (float)v.voice[k].warp; x[8] = (float)v.voice[k].mip;
+    }
+    viz2[136] = v.lfo1_value; viz2[137] = v.lfo2_value;
+    return viz2;
 }
 EXPORT("out") float *w_out(void) { return buf; }
 EXPORT("blk") float *w_blk(void) { return blk; }     /* the block's mono voice, for fx() */

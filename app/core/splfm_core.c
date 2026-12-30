@@ -1326,9 +1326,26 @@ void splfm_voice_render(splfm_t *s, float *out, uint32_t n)   /* render(): one s
             }
             moved = m.nr && mod_voice(s, &c, &m, me, l2, &sv);
             voice_one(s, v, &c, out, side, n, first);
-            von |= 1u << k;              /* (the screens' view: read only, nothing heard changes) */
+            if (!idle(v))
+                von |= 1u << k;          /* end-of-span state, not a voice that already ended */
             s->viz.wt[k] = (float)(((real)c.fi + c.ff) / (real)(FRAMES - 1u));
             s->viz.index[k] = (float)(c.index * (1 - c.openv + c.openv * v->mod_env));
+            s->viz.wk[k] = (float)c.wk;
+            s->viz.fb[k] = (float)c.fb;
+            s->viz.warp[k] = c.warp;
+            /* Use the frequency actually rendered, not the last pitch or UI wall clock. */
+            if (s->viz.age[k] != v->age) {
+                s->viz.age[k] = v->age;
+                s->viz.guide[k] = 0.0f;
+            }
+            {
+                float guide = s->viz.guide[k] + (float)v->freq * (float)n / (s->sr * 256.0f);
+                s->viz.guide[k] = guide - (float)(uint32_t)guide;
+            }
+            {
+                real fm_ = c.warp == 1 ? v->freq * c.wk : v->freq;
+                s->viz.mip[k] = fm_ < 220 ? 0 : fm_ < 900 ? 1 : 2;
+            }
             if (moved)
                 vp_swap(&sv, &c, 0);
             if (v->gsemi != 0) {         /* the glide on its way */
@@ -1380,6 +1397,41 @@ void splfm_voice_render(splfm_t *s, float *out, uint32_t n)   /* render(): one s
             s->sh = rnd(s) * 2 - 1;
     if (ph_adv(&s->l2_phase, l2_inc, n)) /* LFO 2 FREE: on through the span */
         s->l2_sh = l2rnd(s);
+}
+
+/* The device snapshots this only while its audio generation is stable; WASM
+ * calls it after the render quantum. No interpolation or display work in DSP. */
+void splfm_viz_read(const splfm_t *s, splfm_viz_t *out)
+{
+    uint32_t k;
+    out->on = s->viz.on;
+    out->last = s->last;
+    out->table = (uint32_t)s->table_built;
+    out->lfo1 = (float)PH(s->lfo_phase);
+    out->lfo2 = (float)PH(s->l2_phase);
+    out->lfo1_rate = lfo_hz(s, SPLFM_LFO_RATE, SPLFM_LFO_SYNC);
+    out->lfo2_rate = lfo_hz(s, SPLFM_LFO2_RATE, SPLFM_LFO2_SYNC);
+    out->lfo1_value = (float)lfo2_at(PH(s->lfo_phase), iround(s->p[SPLFM_LFO_SHAPE]), s->sh);
+    out->lfo2_value = (float)lfo2_at(PH(s->l2_phase), iround(s->p[SPLFM_LFO2_SHAPE]), s->l2_sh);
+    for (k = 0; k < SPLFM_MAX_VOICES; k++) {
+        const splfm_voice_t *v = &s->v[k];
+        out->voice[k].age = v->age;
+        out->voice[k].stage = v->stage;
+        out->voice[k].mstage = v->mstage;
+        out->voice[k].warp = s->viz.warp[k];
+        out->voice[k].mip = s->viz.mip[k];
+        out->voice[k].wt = s->viz.wt[k];
+        out->voice[k].index = s->viz.index[k];
+        out->voice[k].env = (float)v->env;
+        out->voice[k].menv = (float)v->menv;
+        out->voice[k].l2 = (float)PH(v->l2_phase);
+        out->voice[k].l2_value = (float)lfo2_at(PH(v->l2_phase), iround(s->p[SPLFM_LFO2_SHAPE]), v->l2_sh);
+        out->voice[k].freq = (float)v->freq;
+        out->voice[k].wk = s->viz.wk[k];
+        out->voice[k].fb = s->viz.fb[k];
+        out->voice[k].guide = s->viz.guide[k];
+        out->voice[k].carrier_phase = (float)PH(v->phase[0]);
+    }
 }
 
 /* ---------------------------------------------------------------------- fx --- */
