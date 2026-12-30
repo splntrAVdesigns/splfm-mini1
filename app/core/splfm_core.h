@@ -246,6 +246,14 @@ typedef struct {
         int32_t shown;                   /* the step played last (-1: none yet): the FM-1's playhead */
         float off_in;                    /* until that note ends (<0: none) */
     } sq;
+    /* the screens' view of the voices (the FM-1's pages, the Lab's worklet), written once a span by
+     * splfm_voice_render and only read elsewhere: it changes nothing that is heard. Bit k of on: voice k sounds; its
+     * WT POS as it plays (0..1, after the LFO and the matrix) and its FM index as it plays (after OP ENV and the
+     * matrix). Its envelopes are the voice's own (env, stage, menv, mstage) */
+    struct {
+        uint32_t on;
+        float wt[SPLFM_MAX_VOICES], index[SPLFM_MAX_VOICES];
+    } viz;
 } splfm_t;
 
 /* fill the wavetables (once, at boot: about 1 M multiply-adds). scratch: SPLFM_TABLES_SCRATCH floats of working

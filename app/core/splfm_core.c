@@ -1178,6 +1178,7 @@ void splfm_voice_render(splfm_t *s, float *out, uint32_t n)   /* render(): one s
     uint32_t i, k;
     int32_t dest, shape, ri, first = 1;
     real lfo_now, lfo_raw, fc, wt, l2_g, gdec;
+    uint32_t von = 0;                    /* the voices sounding (the screens' view) */
     pinc_t lfo_inc, l2_inc;
     int32_t l2_shape, l2_freemode;
     span_t c;
@@ -1200,6 +1201,7 @@ void splfm_voice_render(splfm_t *s, float *out, uint32_t n)   /* render(): one s
     for (k = 0; k < SPLFM_MAX_VOICES && idle(&s->v[k]); k++)
         ;
     if (k == SPLFM_MAX_VOICES) {         /* all quiet */
+        s->viz.on = 0;
         for (i = 0; i < n; i++)
             out[i] = 0;
         if (s->side_on)
@@ -1324,6 +1326,9 @@ void splfm_voice_render(splfm_t *s, float *out, uint32_t n)   /* render(): one s
             }
             moved = m.nr && mod_voice(s, &c, &m, me, l2, &sv);
             voice_one(s, v, &c, out, side, n, first);
+            von |= 1u << k;              /* (the screens' view: read only, nothing heard changes) */
+            s->viz.wt[k] = (float)(((real)c.fi + c.ff) / (real)(FRAMES - 1u));
+            s->viz.index[k] = (float)(c.index * (1 - c.openv + c.openv * v->mod_env));
             if (moved)
                 vp_swap(&sv, &c, 0);
             if (v->gsemi != 0) {         /* the glide on its way */
@@ -1333,6 +1338,7 @@ void splfm_voice_render(splfm_t *s, float *out, uint32_t n)   /* render(): one s
             }
             first = 0;
         }
+    s->viz.on = von;
     {                                    /* a table change: down 5 ms, wait for the host's build, back up 10 ms */
         int32_t want = iround(p[SPLFM_TABLE]);
         float dn = 1.0f / (0.005f * s->sr), up = 1.0f / (0.010f * s->sr), g = s->tfade;

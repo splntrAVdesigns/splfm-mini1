@@ -146,7 +146,13 @@ static struct {
     uint32_t slot;                       /* MATRIX: the slot on the knobs (SELECT) */
     uint32_t seq_cur;                    /* SEQ: the step on the knobs (step entry: the next to fill) */
     int32_t seq_knob, seq_until;         /* SEQ: the knob turned last, lit until */
-} pg = {PG_PLAY, PG_OSC, 0, 0, {0}, -1, 0, {{0}}, {0}, 8.0f, 0, 0, 0, 0, 0, -1, 0};
+    /* the live pages (OSC, FM, ENV, MOD ENV): what they last drew, so the last frame after the sound stops is drawn at
+     * rest; FM's playhead (cycles across its picture) and when it last moved; OSC's level meter (dB) and its peak */
+    uint8_t viz_shown;
+    uint32_t fm_at;
+    float fm_ph, lvl, lvl_pk;
+    uint32_t pk_at;
+} pg = {PG_PLAY, PG_OSC, 0, 0, {0}, -1, 0, {{0}}, {0}, 8.0f, 0, 0, 0, 0, 0, -1, 0, 0, 0, 0.0f, -60.0f, -60.0f, 0};
 
 /* a page's knobs and switches: MATRIX's are its slot's */
 static page_t page_of(uint32_t pgi)
@@ -483,6 +489,81 @@ static void ui_ring(int32_t cx, int32_t cy, float frac, int lit)   /* a knob: it
     }
 }
 
+/* ------------------------------------------------------------ live pictures --- */
+/* a pixel lit to at least c, channel by channel (on the dark box: lines that cross add up to the brighter one) */
+static void px_max(int32_t x, int32_t y, uint16_t c)
+{
+    uint32_t o, r, g, b;
+    y += cv_oy;
+    if ((uint32_t)x >= cv_w || y < cv_y0 || y >= cv_y1)
+        return;
+    o = swap16(cv_px[(uint32_t)y * cv_w + (uint32_t)x]);
+    r = ((o >> 11) & 31u) > ((c >> 11) & 31u) ? (o >> 11) & 31u : (c >> 11) & 31u;
+    g = ((o >> 5) & 63u) > ((c >> 5) & 63u) ? (o >> 5) & 63u : (c >> 5) & 63u;
+    b = (o & 31u) > (c & 31u) ? o & 31u : c & 31u;
+    cv_px[(uint32_t)y * cv_w + (uint32_t)x] = swap16(r << 11 | g << 5 | b);
+}
+/* an anti-aliased line (Wu's: each step lights the two pixels the line passes between, by how near it is to each),
+ * from (x0, y0) to (x1, y1) in sixteenths of a pixel */
+static void aa_line(int32_t x0, int32_t y0, int32_t x1, int32_t y1, uint16_t c)
+{
+    int32_t dx = x1 - x0, dy = y1 - y0, ax = dx < 0 ? -dx : dx, ay = dy < 0 ? -dy : dy, n, i;
+    if (ax >= ay) {                      /* across: a step a pixel in x */
+        if (dx < 0)
+            n = x0, x0 = x1, x1 = n, n = y0, y0 = y1, y1 = n, dx = -dx, dy = -dy;
+        n = (x1 >> 4) - (x0 >> 4);
+        for (i = 0; i <= n; i++) {
+            int32_t x = (x0 >> 4) + i, y = n ? y0 + dy * i / n : y0, f = y & 15;
+            px_max(x, y >> 4, scale565(c, (uint32_t)(16 - f) * 16u));
+            px_max(x, (y >> 4) + 1, scale565(c, (uint32_t)f * 16u));
+        }
+    } else {                             /* steep: a step a pixel in y */
+        if (dy < 0)
+            n = x0, x0 = x1, x1 = n, n = y0, y0 = y1, y1 = n, dx = -dx, dy = -dy;
+        n = (y1 >> 4) - (y0 >> 4);
+        for (i = 0; i <= n; i++) {
+            int32_t y = (y0 >> 4) + i, x = n ? x0 + dx * i / n : x0, f = x & 15;
+            px_max(x >> 4, y, scale565(c, (uint32_t)(16 - f) * 16u));
+            px_max((x >> 4) + 1, y, scale565(c, (uint32_t)f * 16u));
+        }
+    }
+}
+/* the voice the screens follow: the newest note's, or (it has ended) the newest still sounding; -1 none */
+static int32_t viz_voice(uint32_t on)
+{
+    uint32_t k, best = 0;
+    int32_t v = -1;
+    if (!on)
+        return -1;
+    if (syn.last < SPLFM_MAX_VOICES && (on >> syn.last & 1u))
+        return (int32_t)syn.last;
+    for (k = 0; k < SPLFM_MAX_VOICES; k++)
+        if ((on >> k & 1u) && (v < 0 || syn.v[k].age > best))
+            v = (int32_t)k, best = syn.v[k].age;
+    return v;
+}
+/* a playhead: a dotted line down the picture at x, and a dot on the line (the newest voice's); a small dot for each
+ * other voice sounding */
+static void ui_head(int32_t x, int32_t y, int32_t top, int32_t bot)
+{
+    int32_t j;
+    for (j = top; j < bot; j += 2)
+        px_max(x, j, scale565(C_CYAN, 110u));
+    ui_dot(x, y, C_CYAN, C_TXT);
+}
+static void ui_pip(int32_t x, int32_t y)  /* another voice's place: a 3 px dot in a ring */
+{
+    int32_t dx, dy;
+    for (dy = -2; dy <= 2; dy++)
+        for (dx = -2; dx <= 2; dx++) {
+            int32_t r2 = dx * dx + dy * dy;
+            if (r2 <= 2)
+                cv_pset(x + dx, y + dy, C_CYAN);
+            else if (r2 <= 5)
+                px_max(x + dx, y + dy, scale565(C_CYAN, 150u));
+        }
+}
+
 static void lib_tag(uint32_t p, char *t)   /* a library sound's "B1-03" (bank 1, sound 3) */
 {
     t[0] = 'B';
@@ -574,43 +655,111 @@ static void draw_header(uint32_t now)
 
 /* OSC, as the Lab's screen draws it (a 600 x 160 view, here x * 224 / 600 and, under the title bar, 16 + y / 2):
  * 8 frames of the bank behind, sine end to saw end, each nearly as wide as the screen, stepped up and to the right
- * and tinted in the palette; in front, large, the frame WT POS picks, warped as the engine warps it */
+ * and tinted in the palette; in front, large, the frame WT POS picks, warped as the engine warps it.
+ * While a note sounds it moves with the sound, as wavetable synths draw the oscillator's play position: the front
+ * frame is the newest voice's WT POS as it plays (after the LFO and the matrix), its height rises and falls with that
+ * voice's amp envelope, the back frame nearest it lights up, and a tick under the picture marks each voice's place
+ * in the table (POLY: one a note). The back frames are worked out once a table (only the front one moves), and the
+ * front frame's peak once a place; at the right, the output's level */
+static struct {
+    int32_t table;                       /* the table the back frames are of (-2: none yet) */
+    int16_t y[8][91];                    /* their points' rows, in sixteenths */
+    int32_t pk_fi, pk_ff;                /* the front frame's place its peak is of, and the peak's inverse */
+    float pk;
+} oc = {-2, {{0}}, -1, -1, 1.0f};
+static float osc_pos(int32_t v)   /* the place in the table shown: as it plays, or the knob's */
+{
+    return v >= 0 ? syn.viz.wt[v] : pg.p[SPLFM_WT_POS];
+}
+static void osc_meter(void)              /* the output's peak, -48..0 dB, and its last peak held a second */
+{
+    uint32_t w = scope_w, i, pk = 0;
+    int32_t h, hp, x = DX + VW - 7, top = DY + 20, bot = DY + 92;
+    uint32_t now = plat_ms();
+    static uint32_t at;
+    float db;
+    if (now - at > 100u)                 /* (shown again after a while: from the level now, not the last one seen) */
+        pg.lvl = pg.lvl_pk = -60.0f;
+    at = now;
+    for (i = 1; i <= 1470u; i++) {       /* the last 33 ms (a frame's worth: nothing between two frames is missed) */
+        int32_t v = scope_ring[(w - i) & (SCOPE_N - 1u)];
+        uint32_t a = (uint32_t)(v < 0 ? -v : v);
+        if (a > pk)
+            pk = a;
+    }
+    db = pk ? 6.0206f * fm_log2f((float)pk / 32767.0f) : -60.0f;
+    if (db >= pg.lvl)                    /* up at once, down 24 dB a second (frames are 33 ms apart, or more) */
+        pg.lvl = db;
+    else
+        pg.lvl = fm_clampf(pg.lvl - 0.8f, db, 0.0f);
+    if (pg.lvl >= pg.lvl_pk || now - pg.pk_at > 1000u)
+        pg.lvl_pk = pg.lvl, pg.pk_at = now;
+    cv_rect(x, top, 3, bot - top, C_TRACK);
+    h = (int32_t)((fm_clampf(pg.lvl, -48.0f, 0.0f) + 48.0f) * (float)(bot - top) / 48.0f);
+    hp = (int32_t)((fm_clampf(pg.lvl_pk, -48.0f, 0.0f) + 48.0f) * (float)(bot - top) / 48.0f);
+    for (i = 0; i < (uint32_t)h; i++)    /* the palette, low to high, up the bar; the top 6 dB hot */
+        cv_rect(x, bot - 1 - (int32_t)i, 3, 1, (int32_t)i > (bot - top) * 42 / 48 ? C_TXT : grad[i * (VW - 1u) / (uint32_t)(bot - top)]);
+    if (hp > 1)
+        cv_rect(x - 1, bot - hp, 5, 1, C_TXT);
+}
+static int osc_live(void) { return pg.lvl > -48.0f || pg.lvl_pk > -48.0f; }   /* the meter still has a level to fall */
 static void disp_osc(void)
 {
     static int16_t ys[187];
-    float wtp = pg.p[SPLFM_WT_POS] * (float)(SPLFM_WT_FRAMES - 1u), ff, pk = 0.0f;
-    int32_t fi = (int32_t)wtp, i, k;
+    uint32_t on = syn.viz.on;
+    int32_t v = viz_voice(on), i, k;
+    float wtp = osc_pos(v) * (float)(SPLFM_WT_FRAMES - 1u), ff, amp = 1.0f, lit = wtp * 7.0f / 31.0f;
+    int32_t fi = (int32_t)wtp;
     if (fi > (int32_t)SPLFM_WT_FRAMES - 2)
         fi = (int32_t)SPLFM_WT_FRAMES - 2;
     ff = wtp - (float)fi;
-    for (k = 0; k < 8; k++) {            /* the bank behind: 8 frames across it, the first nearest */
-        const splfm_wt_t *t = wt + (uint32_t)((k * 31 + 3) / 7) * (SPLFM_WT_SIZE + 1u);
-        int32_t px = 0, py = 0;
-        for (i = 0; i <= 90; i++) {
-            int32_t x = DX + (40 + k * 10 + i * 460 / 90) * 224 / 600;
-            int32_t y = DY + 16 + 52 - 3 * k - t[(uint32_t)i * SPLFM_WT_SIZE / 90u] * 23 / 32767;
-            if (i)
-                cv_line(px, py, x, y, scale565(grad[clamp(x - DX, 0, VW - 1)], 80u));
-            px = x, py = y;
+    if (oc.table != syn.table_built) {   /* a new table: its back frames' points */
+        oc.table = syn.table_built;
+        oc.pk_fi = -1;
+        for (k = 0; k < 8; k++) {
+            const splfm_wt_t *t = wt + (uint32_t)((k * 31 + 3) / 7) * (SPLFM_WT_SIZE + 1u);
+            for (i = 0; i <= 90; i++)
+                oc.y[k][i] = (int16_t)((DY + 16 + 52 - 3 * k) * 16 - t[(uint32_t)i * SPLFM_WT_SIZE / 90u] * (23 * 16) / 32767);
         }
     }
-    {                                    /* the frame WT POS picks, in front, at its own peak */
-        const splfm_wt_t *a = wt + (uint32_t)fi * (SPLFM_WT_SIZE + 1u), *b = a + (SPLFM_WT_SIZE + 1u);
-        int32_t wm = clamp(iround(pg.p[SPLFM_WARP]), 0, 3);
-        float wa = pg.p[SPLFM_WARP_AMT], wk = wm == 3 ? 1.0f / (1.0f + wa * 7.0f) : 1.0f + wa * 7.0f;
-        for (i = 0; i < (int32_t)SPLFM_WT_SIZE; i++) {   /* its peak over every sample (a sample of them misses peaks) */
-            uint32_t q = (uint32_t)i;
-            float v = ((float)a[q] + ((float)b[q] - (float)a[q]) * ff) * (1.0f / 32767.0f);
-            if (v < 0.0f)
-                v = -v;
-            if (v > pk)
-                pk = v;
+    for (k = 7; k >= 0; k--) {           /* the bank behind, the farthest first; the one nearest the place lit */
+        float d = lit - (float)k;
+        uint32_t f = 80u;
+        int32_t px = 0, py = 0;
+        if (v >= 0) {                    /* (playing: the others dimmer, the nearest up to full) */
+            d = d < 0.0f ? -d : d;
+            f = d < 1.0f ? 56u + (uint32_t)((1.0f - d) * 199.0f) : 56u;
         }
-        pk = pk > 0.001f ? 1.0f / pk : 1.0f;
+        for (i = 0; i <= 90; i++) {
+            int32_t x = (DX * 16) + (40 + k * 10) * 224 * 16 / 600 + i * 460 * 224 * 16 / (90 * 600);
+            if (i)
+                aa_line(px, py, x, oc.y[k][i], scale565(grad[clamp((x >> 4) - DX, 0, VW - 1)], f));
+            px = x, py = oc.y[k][i];
+        }
+    }
+    if (v >= 0)                          /* the sound's level: the front frame breathes with it */
+        amp = 0.3f + 0.7f * fm_clampf((float)syn.v[v].env, 0.0f, 1.0f);
+    {                                    /* the frame at that place, in front, at its own peak */
+        const splfm_wt_t *a = wt + (uint32_t)fi * (SPLFM_WT_SIZE + 1u), *b = a + (SPLFM_WT_SIZE + 1u);
+        int32_t wm = clamp(iround(pg.p[SPLFM_WARP]), 0, 3), fq = (int32_t)(ff * 64.0f);
+        float wa = pg.p[SPLFM_WARP_AMT], wk = wm == 3 ? 1.0f / (1.0f + wa * 7.0f) : 1.0f + wa * 7.0f;
+        if (fi != oc.pk_fi || fq != oc.pk_ff) {   /* its peak over every sample (a sample of them misses peaks) */
+            float pk = 0.0f, f2 = (float)fq / 64.0f;
+            for (i = 0; i < (int32_t)SPLFM_WT_SIZE; i++) {
+                uint32_t q = (uint32_t)i;
+                float x = ((float)a[q] + ((float)b[q] - (float)a[q]) * f2) * (1.0f / 32767.0f);
+                if (x < 0.0f)
+                    x = -x;
+                if (x > pk)
+                    pk = x;
+            }
+            oc.pk = pk > 0.001f ? 1.0f / pk : 1.0f;
+            oc.pk_fi = fi, oc.pk_ff = fq;
+        }
         for (i = 0; i < 187; i++) {
             float ph = (float)i / 187.0f;
             uint32_t q;
-            float v;
+            float x;
             if (wm == 1) {               /* the warp, as the engine's (sync, bend) */
                 ph *= wk;
                 ph -= (float)(int32_t)ph;
@@ -618,20 +767,34 @@ static void disp_osc(void)
                 ph = ph / (ph + (1.0f - ph) * wk);
             }
             q = (uint32_t)(ph * (float)SPLFM_WT_SIZE) & (SPLFM_WT_SIZE - 1u);
-            v = ((float)a[q] + ((float)b[q] - (float)a[q]) * ff) * (1.0f / 32767.0f) * pk;
-            ys[i] = (int16_t)(DY + 16 + 47 - (int32_t)(v * 26.0f));
+            x = ((float)a[q] + ((float)b[q] - (float)a[q]) * ff) * (1.0f / 32767.0f) * oc.pk * amp;
+            ys[i] = (int16_t)(DY + 16 + 47 - (int32_t)(x * 26.0f));
         }
         ui_wave(ys, 187, DX + 15, 15, -1);
     }
+    if (v >= 0)                          /* each voice's place in the table, under the picture (the newest white) */
+        for (k = 0; k < (int32_t)SPLFM_MAX_VOICES; k++)
+            if (on >> k & 1u) {
+                int32_t x = DX + 15 + (int32_t)(fm_clampf(syn.viz.wt[k], 0.0f, 1.0f) * 186.0f);
+                cv_rect(x - 1, DY + 92, 3, 3, k == v ? C_TXT : C_CYAN);
+            }
+    osc_meter();
+    pg.viz_shown = v >= 0;
 }
 
+/* FM: the carrier B, phase-modulated by A, over 2.5 cycles; A dashed under it. While a note sounds the FM index is
+ * the newest voice's as it plays (OP ENV and the matrix bend the curve), and a playhead runs along the carrier: the
+ * sound's own cycle is far too fast to watch, so it runs at the note's pitch / 256 (A4: 1.7 passes a second; a higher
+ * note, faster) */
 static void disp_fm(void)
 {
     static int16_t ys[200];
     static const float RATIOS[10] = {0.5f, 1, 1.5f, 2, 3, 4, 5, 6, 7, 8};
-    float ratio = RATIOS[clamp((int32_t)(pg.p[SPLFM_RATIO] + 0.5f), 0, 9)], idx = pg.p[SPLFM_FM_AMOUNT] * 3.2f * 0.16f * 6.2831853f;
+    uint32_t on = syn.viz.on, now = plat_ms();
+    int32_t v = viz_voice(on), i;
+    float ratio = RATIOS[clamp((int32_t)(pg.p[SPLFM_RATIO] + 0.5f), 0, 9)];
+    float idx = (v >= 0 ? syn.viz.index[v] : pg.p[SPLFM_FM_AMOUNT] * 3.2f) * 0.16f * 6.2831853f;
     float fb = pg.p[SPLFM_FM_FEEDBACK] * 1.2f, prev = 0.0f;
-    int32_t i;
     for (i = 0; i < 200; i++) {
         float t = (float)i / 200.0f * 2.5f;
         float mod = fm_sinf(6.2831853f * ratio * t + fb * prev);
@@ -641,13 +804,45 @@ static void disp_fm(void)
         ys[i] = (int16_t)(DY + 58 - (int32_t)(fm_sinf(6.2831853f * t + idx * mod) * 26.0f));
     }
     ui_wave(ys, 200, DX + 12, 12, -1);
+    if (v >= 0) {
+        uint32_t dt = now - pg.fm_at;
+        if (!pg.viz_shown || dt > 100u)  /* a note from quiet: from the left (a long gap: no jump) */
+            dt = 0, pg.fm_ph = pg.viz_shown ? pg.fm_ph : 0.0f;
+        pg.fm_ph += (float)dt * 0.001f * splfm_freq(&syn) * (1.0f / 256.0f);
+        pg.fm_ph -= (float)(int32_t)pg.fm_ph;
+        i = (int32_t)(pg.fm_ph * 199.0f);
+        ui_head(DX + 12 + i, ys[i], DY + 18, DY + 94);
+    }
+    pg.fm_at = now;
+    pg.viz_shown = v >= 0;
 }
 
-static void env_curve(float a, float d, float s, float r, int flip)   /* an ADSR, flipped for a negative amount */
+/* where an ADSR drawn as env_curve's is at level e in stage st (1 attack, 2 decay/sustain, 3 release): the time on the
+ * picture's axis (attack linear; decay and release as the engine's, exp(-4 t / time); held at the sustain's start) */
+static float env_time(float a, float d, float s, float r, float hold, float e, int32_t st)
+{
+    float tail = s + (1.0f - s) * fm_expf(-4.0f), t;
+    if (st == 1)
+        return fm_clampf(e, 0.0f, 1.0f) * a;
+    if (st == 2) {
+        if (e - s <= 1e-4f || 1.0f - s <= 1e-4f)
+            return a + d;
+        t = a - d * 0.25f * fm_logf((e - s) / (1.0f - s));
+        return fm_clampf(t, a, a + d);
+    }
+    if (e >= tail)
+        return a + d + hold;
+    t = a + d + hold - r * 0.25f * fm_logf((e > 1e-6f ? e : 1e-6f) / tail);
+    return fm_clampf(t, a + d + hold, a + d + hold + r);
+}
+/* an ADSR, flipped for a negative amount; while notes sound, each voice's place on it (menv: the MOD ENV's, else the
+ * amp envelope's): the newest voice's playhead, a dot for each other */
+static void env_curve(float a, float d, float s, float r, int flip, int menv)
 {
     static int16_t ys[200];
     float hold = 0.6f, tot = a + d + hold + r, top = (float)(DY + 20), base = (float)(DY + 88), h = base - top;
-    int32_t i;
+    uint32_t on = syn.viz.on, k;
+    int32_t i, nv = viz_voice(on);
     for (i = 0; i < 200; i++) {
         float t = (float)i / 199.0f * tot, v;
         if (t < a)
@@ -667,10 +862,28 @@ static void env_curve(float a, float d, float s, float r, int flip)   /* an ADSR
             cv_pset(x, y, C_TRACK);
     }
     ui_wave(ys, 200, DX + 12, 12, (int32_t)(flip ? top : base));
+    if (nv >= 0)
+        for (k = 0; k < SPLFM_MAX_VOICES; k++) {
+            const splfm_voice_t *vc = &syn.v[(k + (uint32_t)nv + 1u) % SPLFM_MAX_VOICES];   /* (the newest last: on top) */
+            uint32_t vi = (k + (uint32_t)nv + 1u) % SPLFM_MAX_VOICES;
+            float e = menv ? (float)vc->menv : (float)vc->env, t;
+            int32_t st = menv ? (vc->stage == 0 || vc->stage == 3 ? 3 : vc->mstage) : vc->stage, x, y;
+            if (!(on >> vi & 1u) || st < 1 || st > 3)
+                continue;
+            e = fm_clampf(e, 0.0f, 1.0f);
+            t = env_time(a, d, s, r, hold, e, st);
+            x = DX + 12 + clamp((int32_t)(t / tot * 199.0f), 0, 199);
+            y = (int32_t)(flip ? top + e * h : base - e * h);
+            if ((int32_t)vi == nv)
+                ui_head(x, y, (int32_t)top, (int32_t)base);
+            else
+                ui_pip(x, y);
+        }
+    pg.viz_shown = nv >= 0;
 }
 static void disp_env(void)
 {
-    env_curve(pg.p[SPLFM_ATTACK], pg.p[SPLFM_DECAY], pg.p[SPLFM_SUSTAIN], pg.p[SPLFM_RELEASE], 0);
+    env_curve(pg.p[SPLFM_ATTACK], pg.p[SPLFM_DECAY], pg.p[SPLFM_SUSTAIN], pg.p[SPLFM_RELEASE], 0, 0);
 }
 /* MOD ENV: its curve (upside down for a negative amount), and where it goes */
 static void disp_menv(void)
@@ -678,7 +891,7 @@ static void disp_menv(void)
     float amt = pg.p[SPLFM_MENV_AMT];
     char t[32], v[12];
     env_curve(pg.p[SPLFM_MENV_ATTACK], pg.p[SPLFM_MENV_DECAY], pg.p[SPLFM_MENV_SUSTAIN], pg.p[SPLFM_MENV_RELEASE],
-              amt < 0.0f);
+              amt < 0.0f, 1);
     t[0] = 0;
     if (amt == 0.0f) {
         text_cat(t, "OFF: TURN ALGO");
@@ -897,24 +1110,31 @@ static void sync_note(uint32_t sync_id)
     text_cat(t, v);
     cv_text(DX + 8, DY + 84, &FONT_XS, t, C_CYAN);
 }
-static void lfo_draw(uint32_t shape_id, uint32_t phase)   /* the shape, two cycles, and a dot where it is now */
+/* the shape, two cycles, and a playhead where it is now (the audio's state, read only); retrig: LFO 2 a note, its
+ * playhead the newest voice's and a dot for each other voice sounding */
+static void lfo_draw(uint32_t shape_id, uint32_t phase, int retrig)
 {
     static int16_t ys[200];
-    uint32_t shape = (uint32_t)clamp((int32_t)(pg.p[shape_id] + 0.5f), 0, 3);
-    float ph = (float)phase * 2.3283064e-10f;   /* (the audio's state, read only) */
-    int32_t i, x;
+    uint32_t shape = (uint32_t)clamp((int32_t)(pg.p[shape_id] + 0.5f), 0, 3), on = syn.viz.on, k;
+    int32_t i, x, nv = viz_voice(on);
     for (i = 0; i < 200; i++) {
         float p = (float)i / 100.0f;
         p -= (float)(int32_t)p;
         ys[i] = (int16_t)(DY + 54 - (int32_t)(lfo_at(shape, shape == 3 ? (float)i / 200.0f : p) * 24.0f));
     }
     ui_wave(ys, 200, DX + 12, 12, -1);
-    x = (int32_t)(ph * 100.0f);
-    ui_dot(DX + 12 + x, ys[clamp(x, 0, 199)], C_CYAN, C_TXT);
+    if (retrig && nv >= 0)
+        for (k = 0; k < SPLFM_MAX_VOICES; k++)
+            if ((on >> k & 1u) && (int32_t)k != nv) {
+                x = clamp((int32_t)((float)syn.v[k].l2_phase * 2.3283064e-10f * 100.0f), 0, 199);
+                ui_pip(DX + 12 + x, ys[x]);
+            }
+    x = clamp((int32_t)((float)phase * 2.3283064e-10f * 100.0f), 0, 199);
+    ui_head(DX + 12 + x, ys[x], DY + 20, DY + 82);
 }
 static void disp_lfo(void)
 {
-    lfo_draw(SPLFM_LFO_SHAPE, syn.lfo_phase);
+    lfo_draw(SPLFM_LFO_SHAPE, syn.lfo_phase, 0);
     sync_note(SPLFM_LFO_SYNC);
 }
 /* LFO 2: its shape and where it is (FREE: the shared one; RETRIG: the latest note's), its tempo, and its route */
@@ -922,7 +1142,8 @@ static void disp_lfo2(void)
 {
     float amt = pg.p[SPLFM_LFO2_AMT];
     char t[32], v[12];
-    lfo_draw(SPLFM_LFO2_SHAPE, iround(pg.p[SPLFM_LFO2_MODE]) ? syn.l2_phase : syn.v[syn.last % SPLFM_MAX_VOICES].l2_phase);
+    lfo_draw(SPLFM_LFO2_SHAPE, iround(pg.p[SPLFM_LFO2_MODE]) ? syn.l2_phase : syn.v[syn.last % SPLFM_MAX_VOICES].l2_phase,
+             !iround(pg.p[SPLFM_LFO2_MODE]));
     sync_note(SPLFM_LFO2_SYNC);
     t[0] = 0;
     if (amt == 0.0f) {
@@ -1139,6 +1360,16 @@ static void draw_display(uint32_t now)
         text_cat(ti, "  ");
         text_cat(ti, SPLFM_TABLE_NAMES[clamp(iround(pg.p[SPLFM_TABLE]), 0, (int32_t)SPLFM_NTABLES - 1)]);
         cv_text(DX + 5, DY + 1, &FONT_XS, ti, C_CYAN);
+        if (!(pg.flash_id >= 0 && now < pg.flash_until && on_page(pg.page, pg.flash_id))) {   /* the frame, as it plays */
+            char n[4];
+            int32_t v = viz_voice(syn.viz.on);
+            ti[0] = 0;
+            text_cat(ti, "F ");
+            int_text(iround(fm_clampf(osc_pos(v), 0.0f, 1.0f) * 31.0f) + 1, n);
+            text_cat(ti, n);
+            text_cat(ti, "/32");
+            cv_text(DX + VW - 5 - text_w(&FONT_XS, ti), DY + 1, &FONT_XS, ti, v >= 0 ? C_TXT : C_LBL);
+        }
     } else if (pg.page == PG_MATRIX) {   /* MOD MATRIX and the slot on the knobs */
         char ti[32], n[4];
         ti[0] = 0;
@@ -1674,6 +1905,9 @@ static void draw_intro(uint32_t ms)      /* the whole screen, in two strips */
 
 static int ui_live(void)                 /* a display that moves by itself: redrawn about 30 times a second */
 {
+    if (pg.page == PG_OSC || pg.page == PG_FM || pg.page == PG_ENV || pg.page == PG_MENV)   /* while notes sound, and
+                                                                                          * once more as they stop */
+        return syn.viz.on || pg.viz_shown || (pg.page == PG_OSC && osc_live());
     return pg.page == PG_PLAY || pg.page == PG_LFO || pg.page == PG_LFO2 || pg.page == PG_VOICE || pg.page == PG_SPACE ||
            (pg.page == PG_SEQ && ui.seq_play) ||   /* (the playhead) */
            (pg.page == PG_GLOBAL && ck_ext);       /* (an outside clock's tempo) */
@@ -1689,6 +1923,9 @@ static void ui_init(void)              /* (every start: the host simulator's reb
     pg.flash_id = -1;
     pg.intro = 1;
     pg.intro_t0 = plat_ms();
+    pg.viz_shown = 0;
+    pg.lvl = pg.lvl_pk = -60.0f;
+    oc.table = -2;                       /* (the OSC page's back frames: worked out again) */
     for (i = 0; i < 512u; i++)
         hann[i] = 0.5f - 0.5f * fm_cosf(6.2831853f * (float)i / 511.0f);
     palette_build(set.palette);

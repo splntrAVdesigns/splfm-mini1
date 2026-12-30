@@ -124,6 +124,33 @@ EXPORT("play") void w_play(int n)         /* the whole block (n frames, 1..128) 
 EXPORT("seq_shown") int w_seq_shown(void) { return syn.sq.on ? syn.sq.shown : -1; }
 EXPORT("seq_cur") int w_seq_cur(void) { return syn.sq.cur; }
 EXPORT("arp_cur") int w_arp_cur(void) { return syn.pl.cur; }
+/* the screens' view (the FM-1's live pages, for the Lab's): 64 floats, filled when asked (the worklet asks about 30
+ * times a second). 0 the voices sounding (bit k: voice k), 1 the newest voice, 2 its pitch (Hz), 3 LFO 1's phase,
+ * 4 LFO 2's (FREE), then each voice k at 8 + 7k: its WT POS as it plays, its FM index as it plays, its amp envelope,
+ * its stage (0 idle, 1 attack, 2 decay/sustain, 3 release), its MOD ENV, its MOD ENV's stage, its LFO 2's phase */
+static float viz[64];
+static float cycles(splfm_phase_t p) { return (float)p * 2.3283064e-10f; }   /* (2^-32: the device's phase) */
+EXPORT("viz") float *w_viz(void)
+{
+    uint32_t k;
+    viz[0] = (float)syn.viz.on;
+    viz[1] = (float)syn.last;
+    viz[2] = splfm_freq(&syn);
+    viz[3] = cycles(syn.lfo_phase);
+    viz[4] = cycles(syn.l2_phase);
+    for (k = 0; k < SPLFM_MAX_VOICES; k++) {
+        const splfm_voice_t *v = &syn.v[k];
+        float *o = viz + 8u + 7u * k;
+        o[0] = syn.viz.wt[k];
+        o[1] = syn.viz.index[k];
+        o[2] = (float)v->env;
+        o[3] = (float)v->stage;
+        o[4] = (float)v->menv;
+        o[5] = (float)v->mstage;
+        o[6] = cycles(v->l2_phase);
+    }
+    return viz;
+}
 EXPORT("out") float *w_out(void) { return buf; }
 EXPORT("blk") float *w_blk(void) { return blk; }     /* the block's mono voice, for fx() */
 EXPORT("outl") float *w_outl(void) { return fl; }

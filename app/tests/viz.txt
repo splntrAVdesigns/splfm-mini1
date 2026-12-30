@@ -1,0 +1,72 @@
+# The live pages (app/ui.c disp_osc, disp_fm, env_curve, lfo_draw): while notes sound they follow the engine's view of
+# its voices (splfm_t viz: each voice's WT POS and FM index as it plays; its envelopes), with a playhead on FM, ENV,
+# MOD ENV and the LFOs and a dot for each other voice in POLY; at rest again once the sound stops. Run by
+# tests/run_tests.sh: app/build/host/splfm-mini1_host app/tests/viz.txt app/build/scenarios
+wait 600
+# Air Pad (the core's preset 4): a slow attack and release, LFO 1 on WT POS
+core_preset 4
+wait 30
+tap EDIT
+wait 30
+expect page 1
+shot viz-osc-rest.png
+midi 90 3C 64
+wait 450
+shot viz-osc-attack.png
+wait 1200
+shot viz-osc-held.png
+wait 500
+shot viz-osc-held2.png
+# FM: the curve as it plays and its playhead
+tap HOME
+wait 30
+tap SEL
+wait 30
+tap SEL
+wait 30
+expect page 2
+shot viz-fm-play.png
+# ENV: the playhead on the sustain, then down the release
+tap ENV
+wait 30
+expect page 3
+shot viz-env-held.png
+midi 80 3C 00
+wait 400
+shot viz-env-release.png
+wait 6000
+shot viz-env-rest.png
+# POLY (VOICE's SELECT): three notes a moment apart, one dot a note on ENV and on OSC
+tap HOME
+wait 30
+tap EDIT
+wait 30
+tap EDIT
+wait 30
+turn SELECT 1
+wait 100
+tap ENV
+wait 30
+midi 90 3C 64
+wait 300
+midi 90 40 64
+wait 300
+midi 90 43 64
+wait 300
+shot viz-env-poly.png
+tap HOME
+wait 30
+tap EDIT
+wait 30
+shot viz-osc-poly.png
+midi 80 3C 00
+midi 80 40 00
+midi 80 43 00
+wait 7000
+expect page 1
+shot viz-osc-after.png
+# LFO 1: its playhead
+tap LFO
+wait 30
+expect page 4
+shot viz-lfo.png

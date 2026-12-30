@@ -35,6 +35,10 @@ identity; the version on the screen and in the file name tells them apart.
 
 - Play view with a live oscilloscope and spectrum, in five color palettes.
 - SEL steps the modules (OSC → FM → ENV → LFO → FX); EDIT steps the open module's pages.
+- The pages move with the sound while notes play: OSC's front wave follows the wavetable position as it plays (LFO
+  and matrix included), rises and falls with the amp envelope and lights the nearest frame of the bank behind it,
+  with a level meter and a tick for each note's place in the table; FM's curve follows the FM amount as it plays,
+  with a playhead; ENV, MOD ENV and the LFOs have playheads, with a dot for each other note sounding in POLY.
 
 ### The SPLNTR Lab link
 
