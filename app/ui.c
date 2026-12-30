@@ -598,8 +598,8 @@ static void disp_osc(void)
         const splfm_wt_t *a = wt + (uint32_t)fi * (SPLFM_WT_SIZE + 1u), *b = a + (SPLFM_WT_SIZE + 1u);
         int32_t wm = clamp(iround(pg.p[SPLFM_WARP]), 0, 3);
         float wa = pg.p[SPLFM_WARP_AMT], wk = wm == 3 ? 1.0f / (1.0f + wa * 7.0f) : 1.0f + wa * 7.0f;
-        for (i = 0; i < 64; i++) {
-            uint32_t q = (uint32_t)i * SPLFM_WT_SIZE / 64u;
+        for (i = 0; i < (int32_t)SPLFM_WT_SIZE; i++) {   /* its peak over every sample (a sample of them misses peaks) */
+            uint32_t q = (uint32_t)i;
             float v = ((float)a[q] + ((float)b[q] - (float)a[q]) * ff) * (1.0f / 32767.0f);
             if (v < 0.0f)
                 v = -v;
