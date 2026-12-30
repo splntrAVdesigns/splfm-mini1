@@ -572,31 +572,44 @@ static void draw_header(uint32_t now)
 #define DY 2
 #define DH 98
 
+/* OSC, as the Lab's screen draws it (a 600 x 160 view, here x * 224 / 600 and, under the title bar, 16 + y / 2):
+ * 8 frames of the bank behind, sine end to saw end, each nearly as wide as the screen, stepped up and to the right
+ * and tinted in the palette; in front, large, the frame WT POS picks, warped as the engine warps it */
 static void disp_osc(void)
 {
-    static int16_t ys[200];
-    float wtp = pg.p[SPLFM_WT_POS] * (float)(SPLFM_WT_FRAMES - 1u), ff;
-    int32_t fi = (int32_t)wtp, i, j;
+    static int16_t ys[187];
+    float wtp = pg.p[SPLFM_WT_POS] * (float)(SPLFM_WT_FRAMES - 1u), ff, pk = 0.0f;
+    int32_t fi = (int32_t)wtp, i, k;
     if (fi > (int32_t)SPLFM_WT_FRAMES - 2)
         fi = (int32_t)SPLFM_WT_FRAMES - 2;
     ff = wtp - (float)fi;
-    for (j = 0; j < 7; j++) {            /* the bank behind: 7 of its 32 frames, sine to saw */
-        const splfm_wt_t *t = wt + (uint32_t)(j * 31 / 6) * (SPLFM_WT_SIZE + 1u);
-        int32_t ox = DX + 70 - j * 10, oy = DY + 26 + j * 4, px = 0, py = 0;
-        for (i = 0; i <= 96; i++) {
-            int32_t x = ox + i * 85 / 100, y = oy - t[(uint32_t)i * SPLFM_WT_SIZE / 97u] * 7 / 32767;
+    for (k = 0; k < 8; k++) {            /* the bank behind: 8 frames across it, the first nearest */
+        const splfm_wt_t *t = wt + (uint32_t)((k * 31 + 3) / 7) * (SPLFM_WT_SIZE + 1u);
+        int32_t px = 0, py = 0;
+        for (i = 0; i <= 90; i++) {
+            int32_t x = DX + (40 + k * 10 + i * 460 / 90) * 224 / 600;
+            int32_t y = DY + 16 + 52 - 3 * k - t[(uint32_t)i * SPLFM_WT_SIZE / 90u] * 23 / 32767;
             if (i)
-                cv_line(px, py, x, y, j == 6 ? C_BACK : C_TRACK);
+                cv_line(px, py, x, y, scale565(grad[clamp(x - DX, 0, VW - 1)], 80u));
             px = x, py = y;
         }
     }
-    {                                    /* the frame WT POS picks, in front */
+    {                                    /* the frame WT POS picks, in front, at its own peak */
         const splfm_wt_t *a = wt + (uint32_t)fi * (SPLFM_WT_SIZE + 1u), *b = a + (SPLFM_WT_SIZE + 1u);
         int32_t wm = clamp(iround(pg.p[SPLFM_WARP]), 0, 3);
         float wa = pg.p[SPLFM_WARP_AMT], wk = wm == 3 ? 1.0f / (1.0f + wa * 7.0f) : 1.0f + wa * 7.0f;
-        for (i = 0; i < 200; i++) {
-            float ph = (float)i / 200.0f;
-            uint32_t k;
+        for (i = 0; i < (int32_t)SPLFM_WT_SIZE; i++) {   /* its peak over every sample (a sample of them misses peaks) */
+            uint32_t q = (uint32_t)i;
+            float v = ((float)a[q] + ((float)b[q] - (float)a[q]) * ff) * (1.0f / 32767.0f);
+            if (v < 0.0f)
+                v = -v;
+            if (v > pk)
+                pk = v;
+        }
+        pk = pk > 0.001f ? 1.0f / pk : 1.0f;
+        for (i = 0; i < 187; i++) {
+            float ph = (float)i / 187.0f;
+            uint32_t q;
             float v;
             if (wm == 1) {               /* the warp, as the engine's (sync, bend) */
                 ph *= wk;
@@ -604,11 +617,11 @@ static void disp_osc(void)
             } else if (wm) {
                 ph = ph / (ph + (1.0f - ph) * wk);
             }
-            k = (uint32_t)(ph * (float)SPLFM_WT_SIZE) & (SPLFM_WT_SIZE - 1u);
-            v = ((float)a[k] + ((float)b[k] - (float)a[k]) * ff) * (1.0f / 32767.0f);
-            ys[i] = (int16_t)(DY + 70 - (int32_t)(v * 20.0f));
+            q = (uint32_t)(ph * (float)SPLFM_WT_SIZE) & (SPLFM_WT_SIZE - 1u);
+            v = ((float)a[q] + ((float)b[q] - (float)a[q]) * ff) * (1.0f / 32767.0f) * pk;
+            ys[i] = (int16_t)(DY + 16 + 47 - (int32_t)(v * 26.0f));
         }
-        ui_wave(ys, 200, DX + 12, 12, -1);
+        ui_wave(ys, 187, DX + 15, 15, -1);
     }
 }
 
