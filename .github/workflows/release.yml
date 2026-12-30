@@ -65,7 +65,7 @@ jobs:
       tests-block: true
       build: |
         set -euo pipefail
-        pkg=splfm                                          # <- yours
+        pkg=splfm-mini1                                    # <- yours
         # the builder checks out without submodules: fm1-base (base/) and its felucca-bsp (base/bsp/), at the
         # commits this one links
         git submodule update --init --recursive
@@ -96,14 +96,14 @@ jobs:
           cp "app/build/$pkg.fwsc" build/release-assets/
           cp "app/build/$pkg.bin" "build/release-assets/$pkg-app.bin"
           ./build.sh --rfm1
-          cp app/build/rfm1/"$pkg"-dev+*.rfm1 "build/release-assets/$pkg.rfm1"
+          cp app/build/rfm1/"$(echo "$pkg" | tr - _)"-dev+*.rfm1 "build/release-assets/$pkg.rfm1"
         fi
         # the firmware described for hubs (base/docs/FIRMWARE-JSON.md), from the build with Bluetooth
         cp app/build/firmware.json build/release-assets/
         # <- yours: any other assets, into build/release-assets/
       test: |
         set -euo pipefail
-        pkg=splfm                                          # <- yours
+        pkg=splfm-mini1                                    # <- yours
         [ -f "app/build/$pkg.fwsc" ]
         # <- yours: anything the tests need beside this repository, fetched at fixed commits
         sh tests/run_tests.sh
