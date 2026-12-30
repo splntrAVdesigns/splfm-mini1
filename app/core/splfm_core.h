@@ -171,6 +171,19 @@ typedef struct {
     splfm_real gsemi;                    /* its glide: semitones still to go (0: on its note) */
 } splfm_voice_t;
 
+/* Read-only display snapshot. The phase guide is deliberately slowed 256:1 from the
+ * rendered carrier frequency; carrier_phase is the actual (fast) carrier phase.
+ * The wavetable frame display represents the oscillator pre-filter/FX. */
+typedef struct {
+    uint32_t on, last, table;
+    float lfo1, lfo2, lfo1_rate, lfo2_rate, lfo1_value, lfo2_value;
+    struct {
+        uint32_t age;
+        int32_t stage, mstage, warp, mip;
+        float wt, index, env, menv, l2, l2_value, freq, wk, fb, guide, carrier_phase;
+    } voice[SPLFM_MAX_VOICES];
+} splfm_viz_t;
+
 typedef struct {
     float sr;
     const splfm_wt_t *wt;                /* SPLFM_WT_LEN elements, filled by splfm_tables() */
@@ -246,6 +259,17 @@ typedef struct {
         int32_t shown;                   /* the step played last (-1: none yet): the FM-1's playhead */
         float off_in;                    /* until that note ends (<0: none) */
     } sq;
+    /* the screens' view of the voices (the FM-1's pages, the Lab's worklet), written once a span by
+     * splfm_voice_render and only read elsewhere: it changes nothing that is heard. Bit k of on: voice k sounds; its
+     * WT POS as it plays (0..1, after the LFO and the matrix) and its FM index as it plays (after OP ENV and the
+     * matrix). Its envelopes are the voice's own (env, stage, menv, mstage) */
+    struct {
+        uint32_t on;
+        float wt[SPLFM_MAX_VOICES], index[SPLFM_MAX_VOICES];
+        float wk[SPLFM_MAX_VOICES], fb[SPLFM_MAX_VOICES], guide[SPLFM_MAX_VOICES];
+        uint32_t age[SPLFM_MAX_VOICES];
+        int32_t warp[SPLFM_MAX_VOICES], mip[SPLFM_MAX_VOICES];
+    } viz;
 } splfm_t;
 
 /* fill the wavetables (once, at boot: about 1 M multiply-adds). scratch: SPLFM_TABLES_SCRATCH floats of working
@@ -308,6 +332,7 @@ extern const char *const SPLFM_NOTE_NAMES[12];
 
 /* the latest note's pitch in Hz (the FM-1's scope follows it), and the voices sounding */
 float splfm_freq(const splfm_t *s);
+void splfm_viz_read(const splfm_t *s, splfm_viz_t *out);
 uint32_t splfm_active(const splfm_t *s);
 
 /* all of it: n frames of stereo, in SPLFM_BLOCK pieces (n a multiple of SPLFM_BLOCK keeps the browser's control rate) */

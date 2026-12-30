@@ -149,6 +149,9 @@ static char edit_name[PV2_NAME];         /* the name of a sound the computer sen
 static const char *edit_name_now(void) { return edit_name[0] ? edit_name : preset_name(set.preset); }
 static const float *preset_v(uint32_t i) { (void)i; return user_v[user_cur]; }   /* (the sound in use, decoded) */
 static splfm_t syn;                      /* the audio interrupt's alone, but at boot */
+static volatile uint32_t viz_seq, viz_pulse_id, viz_pulse_at;
+static uint32_t viz_prior_on, viz_prior_age;
+static splfm_viz_t viz_pulse;             /* one recent short onset, not an event queue */
 
 /* the main loop's notes and preset changes reach the engine through a queue, played at the next block's start (MIDI
  * in arrives in the audio interrupt and goes straight to it). One writer, one reader: no lock */
@@ -446,6 +449,7 @@ void app_render(int32_t *lr, uint32_t n, uint32_t master_q12)
         ck_at_frames = ck_frames, ck_at_fast = ck_fast;
         plat_unlock(f);
     }
+    ++viz_seq; RING_PUBLISH();           /* visual readers never take a lock or block this callback */
     ev_drain();
     midi_in(n);
     clock_quiet(n);
@@ -480,7 +484,15 @@ void app_render(int32_t *lr, uint32_t n, uint32_t master_q12)
         }
         RING_PUBLISH();
         scope_w += m;
+        if (syn.viz.on && ((syn.viz.on & ~viz_prior_on) || syn.v[syn.last % SPLFM_MAX_VOICES].age != viz_prior_age)) {
+            splfm_viz_read(&syn, &viz_pulse);
+            viz_pulse_at = scope_w;
+            ++viz_pulse_id;
+        }
+        viz_prior_on = syn.viz.on;
+        viz_prior_age = syn.v[syn.last % SPLFM_MAX_VOICES].age;
     }
+    RING_PUBLISH(); ++viz_seq;
     ck_frames += n;
     sounding = syn.nheld ? syn.note : -1;
 }
@@ -1198,7 +1210,7 @@ void app_frame(void)
         ui.redraw = 0;
         pg.live_at = now;
         ui_draw(0);
-    } else if (ui_live() && now - pg.live_at >= 33u) {   /* the scope, the LFO: about 30 frames a second */
+    } else if (now - pg.live_at >= 33u && ui_live()) {   /* the scope, the LFO: about 30 frames a second */
         pg.live_at = now;
         ui_draw(1);
     }

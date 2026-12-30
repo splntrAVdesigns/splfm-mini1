@@ -1244,6 +1244,46 @@ static void test_arp(void)
     CHECK(n == 0, "all off: the arp plays on (%u notes)", n);
 }
 
+static void test_visual_snapshot(void)
+{
+    splfm_viz_t v;
+    float l[128], r[128], guide, expect;
+    uint32_t i, last;
+    fresh();
+    splfm_set(&s, SPLFM_VOICES, 2);
+    splfm_set(&s, SPLFM_LFO_RATE, 20);
+    splfm_set(&s, SPLFM_LFO2_RATE, 12);
+    splfm_set(&s, SPLFM_WARP, 1);
+    splfm_set(&s, SPLFM_WARP_AMT, 0.8f);
+    splfm_set(&s, SPLFM_RELEASE, 0.005f);
+    splfm_note_on(&s, 84, 1);
+    splfm_process(&s, l, r, 128);
+    splfm_viz_read(&s, &v);
+    last = v.last;
+    CHECK(v.on != 0 && v.voice[last].age == s.v[last].age, "visual onset identity");
+    CHECK(v.lfo1_rate == 20.0f && v.lfo2_rate == 12.0f, "visual actual LFO rates");
+    CHECK(v.voice[last].warp == 1 && v.voice[last].wk > 1.0f && v.voice[last].mip > 0, "effective warp/mip");
+    CHECK(v.voice[last].carrier_phase >= 0.0f && v.voice[last].carrier_phase <= 1.0f, "carrier phase bounds");
+    guide = v.voice[last].guide;
+    for (i = 0; i < 1000u; i++) {
+        splfm_process(&s, l, r, 128);
+        splfm_viz_read(&s, &v);
+        expect = guide + v.voice[last].freq * 128.0f / (SR * 256.0f);
+        expect -= (float)(uint32_t)expect;
+        CHECK(fabsf(v.voice[last].guide - expect) < 0.00001f, "guide follows audio clock, not UI");
+        CHECK(is_finite(v.lfo1_value) && v.lfo1 >= 0 && v.lfo1 <= 1, "finite LFO data");
+        guide = v.voice[last].guide;
+    }
+    splfm_note_on(&s, 60, 1);
+    splfm_process(&s, l, r, 128);
+    splfm_viz_read(&s, &v);
+    CHECK(v.last != last && (v.on & (1u << last)), "poly voice identities");
+    splfm_all_off(&s);
+    for (i=0;i<100;i++) splfm_process(&s,l,r,128);
+    splfm_viz_read(&s,&v);
+    CHECK(v.on == 0, "visual release clears mask");
+}
+
 int main(void)
 {
     splfm_tables(wt, pool.scratch);
@@ -1267,6 +1307,7 @@ int main(void)
     test_arp();
     test_seq();
     test_ext();
+    test_visual_snapshot();
     printf("core: %d/%d checks passed\n", checks - fails, checks);
     return fails ? 1 : 0;
 }
