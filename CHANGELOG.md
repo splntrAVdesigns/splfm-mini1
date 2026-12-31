@@ -29,7 +29,7 @@ identity; the version on the screen and in the file name tells them apart.
 
 - Arp (UP, DOWN, UP-DN, RAND; 1/4 to 1/32 with triplets; 1–4 octaves; gate) with latch.
 - 16-step sequencer with step entry (REC), accents, length 1–16, scale lock and swing.
-- MIDI clock in and out over USB, Bluetooth and TRS. The keys light with the notes the arp and sequencer play.
+- MIDI clock in over USB, Bluetooth and TRS, and out over USB and Bluetooth. The keys light with the notes the arp and sequencer play.
 
 ### Screen and controls
 

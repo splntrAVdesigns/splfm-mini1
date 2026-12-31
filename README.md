@@ -20,7 +20,7 @@ an install page on splntr-microtools.com, a quickstart and a recovery guide.
   EXPERIMENTAL, and CLASSICS + INIT templates. Shown as `B1-03 ACID LINE`.
 - **128 user slots** (U1 to U8): hold SAVE to save a sound, with its pattern when it has one.
 - **Performance:** an arp (with latch) and a 16-step sequencer with step entry, scale lock, swing, and MIDI clock in
-  and out over USB, Bluetooth and TRS. The keys light with the notes the arp and sequencer play.
+  over USB, Bluetooth and TRS, and out over USB and Bluetooth. The keys light with the notes the arp and sequencer play.
 - **The Lab link:** over USB (Chrome, Edge, Opera) the Lab page and the FM-1 follow each other: sounds, knobs,
   patterns, the octave and notes, both ways. The Lab's share links and `.syx` bank files carry the whole sound.
 
