@@ -1,6 +1,10 @@
 # Changelog
 
-## Unreleased
+## 1.0.0-beta2 (beta)
+
+Fixes for 1.0.0-beta1 testers.
+
+**Package:** `splfm-mini1-1.0.0-beta2.fwsc`, identity `FM-1_2577010000`, the same as 1.0.0-beta1.
 
 - SAVE: a press saves the settings again every time. In 1.0.0-beta1 about half of presses opened the save screen
   instead, as if SAVE had been held.

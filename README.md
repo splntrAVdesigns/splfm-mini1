@@ -6,7 +6,7 @@ version on the Lab page, so a sound plays the same on both.
 
 ![The Play view](app/docs/img/screen-play.png "The Play view")
 
-**Status: 1.0.0-beta1, for testers.** The engine, the screen, the 128-sound library, user slots, the sequencer
+**Status: 1.0.0-beta2, for testers.** The engine, the screen, the 128-sound library, user slots, the sequencer
 and arp, and the Lab link are done and tested on hardware. What changed: [CHANGELOG.md](CHANGELOG.md). Coming next:
 an install page on splntr-microtools.com, a quickstart and a recovery guide.
 
