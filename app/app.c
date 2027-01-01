@@ -1216,6 +1216,8 @@ void app_frame(void)
     }
 }
 
+void app_redraw(void) { ui.redraw = 1; }   /* the screen mirror lost a part (fm1.toml mirror): all of it at the next frame */
+
 /* ------------------------------------------------------------ companion --- */
 /* the computer's side (fm1.toml companion = true: docs/COMPANION.md): the saved settings are a file a page can
  * download and send back (app.h APP_FILE_OBJS); the platform checks a file whole before it saves it */

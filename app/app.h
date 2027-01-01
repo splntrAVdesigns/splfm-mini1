@@ -25,6 +25,8 @@ void app_tick_fast(void);
 #define APP_BTDEV                        /* Bluetooth MIDI devices (lib/btdev.h) */
 #define APP_BLE_AT_BOOT (!splfm_ble_off())   /* Bluetooth at power-on: as the player left it (REC held) */
 int splfm_ble_off(void);
+#define APP_REDRAW                       /* app_redraw: the screen mirror lost a part, draw the whole screen again (app.c) */
+void app_redraw(void);
 
 /* the store: the app's objects, the panel calibration (the platform's) and Bluetooth's address and pairing among
  * them, and their flash offsets */
