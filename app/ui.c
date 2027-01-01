@@ -91,18 +91,18 @@ static const uint8_t PAL_RGB[NPAL][3][3] = {
 
 #define C_BG RGB(5, 6, 8)
 #define C_BOX RGB(7, 8, 10)
-#define C_BORDER RGB(28, 32, 39)
-#define C_GRID RGB(19, 23, 29)
+#define C_BORDER RGB(46, 52, 63)
+#define C_GRID RGB(29, 34, 42)
 #define C_TXT RGB(242, 245, 247)
 #define C_LBL RGB(138, 148, 163)
 #define C_LBL2 RGB(124, 134, 148)
-#define C_TRACK RGB(32, 37, 45)
+#define C_TRACK RGB(44, 50, 60)
 #define C_CYAN RGB(34, 211, 238)
 #define C_KNOB RGB(63, 183, 208)
 #define C_LITBG RGB(14, 35, 41)
 #define C_CHIP RGB(12, 14, 17)
-#define C_CHIPBD RGB(38, 43, 51)
-#define C_BACK RGB(44, 51, 64)
+#define C_CHIPBD RGB(52, 59, 71)
+#define C_BACK RGB(66, 76, 94)
 
 #define VW 224                           /* a display's width */
 static uint16_t grad[VW], glow[VW];      /* the palette across a display, and its halo */
@@ -470,37 +470,94 @@ static void ui_curve(const int16_t *ys, int32_t n, int32_t x0, int32_t gi, int32
         stroke_seg((x0 + i - 1) * 16, ys[i - 1], (x0 + i) * 16, ys[i], grad[clamp(gi + i, 0, VW - 1)]);
 }
 
-static void ui_dot(int32_t x, int32_t y, uint16_t ring, uint16_t core)   /* a puck: a 7 px disc in a halo */
+/* a pixel blended towards c by a/256 (over what is already on the canvas) */
+static void px_blend(int32_t x, int32_t y, uint16_t c, uint32_t a)
 {
-    int32_t dx, dy;
-    for (dy = -5; dy <= 5; dy++)
-        for (dx = -5; dx <= 5; dx++) {
-            int32_t r2 = dx * dx + dy * dy;
-            if (r2 <= 6)
-                cv_pset(x + dx, y + dy, core);
-            else if (r2 <= 12)
-                cv_pset(x + dx, y + dy, ring);
-            else if (r2 <= 26)
-                cv_pset(x + dx, y + dy, scale565(ring, 70u));
+    uint32_t o, r, g, bl;
+    y += cv_oy;
+    if (!a || (uint32_t)x >= cv_w || y < cv_y0 || y >= cv_y1)
+        return;
+    if (a >= 256u) {
+        cv_px[(uint32_t)y * cv_w + (uint32_t)x] = swap16(c);
+        return;
+    }
+    o = swap16(cv_px[(uint32_t)y * cv_w + (uint32_t)x]);
+    r = (((c >> 11) & 31u) * a + ((o >> 11) & 31u) * (256u - a)) >> 8;
+    g = (((c >> 5) & 63u) * a + ((o >> 5) & 63u) * (256u - a)) >> 8;
+    bl = ((c & 31u) * a + (o & 31u) * (256u - a)) >> 8;
+    cv_px[(uint32_t)y * cv_w + (uint32_t)x] = swap16(r << 11 | g << 5 | bl);
+}
+static uint16_t mix565c(uint16_t a, uint16_t b, uint32_t t)   /* a to b by t/256 */
+{
+    uint32_t r = (((a >> 11) & 31u) * (256u - t) + ((b >> 11) & 31u) * t) >> 8;
+    uint32_t g = (((a >> 5) & 63u) * (256u - t) + ((b >> 5) & 63u) * t) >> 8;
+    uint32_t bl = ((a & 31u) * (256u - t) + (b & 31u) * t) >> 8;
+    return (uint16_t)(r << 11 | g << 5 | bl);
+}
+static uint32_t cov256(float c) { return c <= 0.0f ? 0u : c >= 1.0f ? 256u : (uint32_t)(c * 256.0f); }
+/* a round disc of radius r centred on (x, y) (pixel centres at whole numbers), its edge anti-aliased */
+static void aa_disc(float x, float y, float r, uint16_t c)
+{
+    int32_t px, py, x0 = (int32_t)fm_floorf(x - r - 1.0f), x1 = (int32_t)fm_floorf(x + r + 1.0f);
+    int32_t y0 = (int32_t)fm_floorf(y - r - 1.0f), y1 = (int32_t)fm_floorf(y + r + 1.0f);
+    for (py = y0; py <= y1; py++)
+        for (px = x0; px <= x1; px++) {
+            float dx = (float)px - x, dy = (float)py - y, d2 = dx * dx + dy * dy;
+            if (d2 >= (r + 0.5f) * (r + 0.5f))
+                continue;
+            px_blend(px, py, c, cov256(r + 0.5f - fm_sqrtf(d2)));
         }
 }
-
-static void ui_ring(int32_t cx, int32_t cy, float frac, int lit)   /* a knob: its 270 degree track and value */
+static void ui_dot(int32_t x, int32_t y, uint16_t ring, uint16_t core)   /* a puck: a 5 px disc, its ring, a halo */
 {
-    int32_t k, r, n = 90, on = (int32_t)(fm_clampf(frac, 0.0f, 1.0f) * (float)n + 0.5f);
-    for (k = 0; k <= n; k++) {
-        float a = 2.35619449f + (float)k * (4.71238898f / (float)n), c = fm_cosf(a), s = fm_sinf(a);
-        for (r = 11; r <= 13; r++)
-            cv_pset(cx + (int32_t)(c * (float)r + (c < 0 ? -0.5f : 0.5f)), cy + (int32_t)(s * (float)r + (s < 0 ? -0.5f : 0.5f)),
-                    k <= on ? (lit ? C_CYAN : C_KNOB) : C_TRACK);
-    }
-    {
-        float a = 2.35619449f + (float)on * (4.71238898f / (float)n);
-        int32_t x = cx + (int32_t)(fm_cosf(a) * 12.0f + 0.5f), y = cy + (int32_t)(fm_sinf(a) * 12.0f + 0.5f), dx, dy;
-        for (dy = -1; dy <= 1; dy++)
-            for (dx = -1; dx <= 1; dx++)
-                cv_pset(x + dx, y + dy, C_TXT);
-    }
+    aa_disc((float)x, (float)y, 4.8f, scale565(ring, 70u));
+    aa_disc((float)x, (float)y, 3.4f, ring);
+    aa_disc((float)x, (float)y, 2.4f, core);
+}
+
+/* the angle of (x, y), -pi..pi (atan2; about 0.0001 rad off at most) */
+static float ang2(float y, float x)
+{
+    float ax = fm_fabsf(x), ay = fm_fabsf(y), z, z2, a;
+    if (ax < 1e-6f && ay < 1e-6f)
+        return 0.0f;
+    z = ax > ay ? ay / ax : ax / ay;
+    z2 = z * z;
+    a = z * (0.9998660f + z2 * (-0.3302995f + z2 * (0.1801410f + z2 * (-0.0851330f + z2 * 0.0208351f))));
+    if (ay > ax)
+        a = 1.57079633f - a;
+    if (x < 0.0f)
+        a = 3.14159265f - a;
+    return y < 0.0f ? -a : a;
+}
+/* a knob: its 270 degree track, 3 px wide at radius 12, the part up to the value lit, and a white mark at the value;
+ * every edge anti-aliased (the pixels worked out by their distance from the centre and their angle on the arc) */
+static void ui_ring(int32_t cx, int32_t cy, float frac, int lit)
+{
+    const float A0 = 2.35619449f, SPAN = 4.71238898f, TWO_PI = 6.28318531f;
+    float lt = fm_clampf(frac, 0.0f, 1.0f) * SPAN;
+    uint16_t on = lit ? C_CYAN : C_KNOB;
+    int32_t dx, dy;
+    for (dy = -15; dy <= 15; dy++)
+        for (dx = -15; dx <= 15; dx++) {
+            float d = fm_sqrtf((float)(dx * dx + dy * dy)), cr = 2.0f - fm_fabsf(d - 12.0f), t, ca, m;
+            if (cr <= 0.0f)
+                continue;
+            t = ang2((float)dy, (float)dx) - A0;
+            while (t < 0.0f)
+                t += TWO_PI;
+            if (t <= SPAN)                                   /* on the arc: full, faded at its two ends */
+                ca = fm_minf(t, SPAN - t) * d + 0.5f;
+            else                                             /* in the gap at the bottom: only the ends' fade */
+                ca = 0.5f - fm_minf(t - SPAN, TWO_PI - t) * d;
+            if (ca <= 0.0f)
+                continue;
+            m = fm_clampf((lt - t) * d + 0.5f, 0.0f, 1.0f);  /* lit up to the value, the boundary anti-aliased */
+            if (frac <= 0.0f)
+                m = 0.0f;
+            px_blend(cx + dx, cy + dy, mix565c(C_TRACK, on, cov256(m)), cov256(fm_minf(cr, 1.0f) * fm_minf(ca, 1.0f)));
+        }
+    aa_disc((float)cx + fm_cosf(A0 + lt) * 12.0f, (float)cy + fm_sinf(A0 + lt) * 12.0f, 1.7f, C_TXT);
 }
 
 /* ------------------------------------------------------------ live pictures --- */
@@ -590,15 +647,8 @@ static void ui_head(int32_t x, int32_t y, int32_t top, int32_t bot)
 }
 static void ui_pip(int32_t x, int32_t y)  /* another voice's place: a 3 px dot in a ring */
 {
-    int32_t dx, dy;
-    for (dy = -2; dy <= 2; dy++)
-        for (dx = -2; dx <= 2; dx++) {
-            int32_t r2 = dx * dx + dy * dy;
-            if (r2 <= 2)
-                cv_pset(x + dx, y + dy, C_CYAN);
-            else if (r2 <= 5)
-                px_max(x + dx, y + dy, scale565(C_CYAN, 150u));
-        }
+    aa_disc((float)x, (float)y, 2.3f, scale565(C_CYAN, 150u));
+    aa_disc((float)x, (float)y, 1.5f, C_CYAN);
 }
 
 static void lib_tag(uint32_t p, char *t)   /* a library sound's "B1-03" (bank 1, sound 3) */
@@ -690,17 +740,19 @@ static void draw_header(uint32_t now)
 #define DY 2
 #define DH 98
 
-/* OSC, as the Lab's screen draws it (a 600 x 160 view, here x * 224 / 600 and, under the title bar, 16 + y / 2):
- * 8 frames of the bank behind, sine end to saw end, each nearly as wide as the screen, stepped up and to the right
+/* OSC, laid out as the Lab's screen draws it, on the FM-1's own pixels: 8 frames of the bank behind, sine end to saw
+ * end, each 170 px wide (a point every 2 px), stepped 4 px right and 3 px up from one to the next, so every frame
+ * starts on a whole pixel, and tinted in the palette
  * and tinted in the palette; in front, large, the frame WT POS picks, warped as the engine warps it.
  * While a note sounds it moves with the sound, as wavetable synths draw the oscillator's play position: the front
  * frame is the newest voice's WT POS as it plays (after the LFO and the matrix), its height rises and falls with that
  * voice's amp envelope, the back frame nearest it lights up, and a tick under the picture marks each voice's place
  * in the table (POLY: one a note). The back frames are worked out once a table (only the front one moves), and the
  * front frame's peak once a place; at the right, the output's level */
+#define OSC_BACK_N 85                    /* a back frame's segments: 2 px each */
 static struct {
     int32_t table;                       /* the table the back frames are of (-2: none yet) */
-    int16_t y[8][91];                    /* their points' rows, in sixteenths */
+    int16_t y[8][OSC_BACK_N + 1];        /* their points' rows, in sixteenths */
     int32_t pk_fi, pk_ff, pk_mip;                /* the front frame's place its peak is of, and the peak's inverse */
     float pk;
 } oc = {-2, {{0}}, -1, -1, -1, 1.0f};
@@ -756,20 +808,20 @@ static void disp_osc(void)
         oc.pk_fi = -1;
         for (k = 0; k < 8; k++) {
             const splfm_wt_t *t = wt + (uint32_t)((k * 31 + 3) / 7) * (SPLFM_WT_SIZE + 1u);
-            for (i = 0; i <= 90; i++)
-                oc.y[k][i] = (int16_t)((DY + 16 + 52 - 3 * k) * 16 - t[(uint32_t)i * SPLFM_WT_SIZE / 90u] * (23 * 16) / 32767);
+            for (i = 0; i <= OSC_BACK_N; i++)
+                oc.y[k][i] = (int16_t)((DY + 16 + 52 - 3 * k) * 16 - t[(uint32_t)i * SPLFM_WT_SIZE / OSC_BACK_N] * (23 * 16) / 32767);
         }
     }
     for (k = 7; k >= 0; k--) {           /* the bank behind, the farthest first; the one nearest the place lit */
         float d = lit - (float)k;
-        uint32_t f = 80u;
+        uint32_t f = 104u;
         int32_t px = 0, py = 0;
         if (v >= 0) {                    /* (playing: the others dimmer, the nearest up to full) */
             d = d < 0.0f ? -d : d;
-            f = d < 1.0f ? 56u + (uint32_t)((1.0f - d) * 199.0f) : 56u;
+            f = d < 1.0f ? 72u + (uint32_t)((1.0f - d) * 183.0f) : 72u;
         }
-        for (i = 0; i <= 90; i++) {
-            int32_t x = (DX * 16) + (40 + k * 10) * 224 * 16 / 600 + i * 460 * 224 * 16 / (90 * 600);
+        for (i = 0; i <= OSC_BACK_N; i++) {
+            int32_t x = (DX + 15 + 4 * k + 2 * i) * 16;
             if (i)
                 aa_line(px, py, x, oc.y[k][i], scale565(grad[clamp((x >> 4) - DX, 0, VW - 1)], f));
             px = x, py = oc.y[k][i];
