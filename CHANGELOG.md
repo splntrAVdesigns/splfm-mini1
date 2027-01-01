@@ -1,5 +1,17 @@
 # Changelog
 
+## 1.0.0-beta4 (beta)
+
+Cleaner shapes on the screen.
+
+**Package:** `splfm-mini1-1.0.0-beta4.fwsc`, identity `FM-1_2577010000`, the same as 1.0.0-beta1.
+
+- Knobs: the rings have smooth edges, and the lit arc ends cleanly at the value, with a round white mark.
+- Dots: the playhead dots, the other voices' dots and the FX pad's puck have smooth round edges.
+- The grid, box borders, knob tracks and guide lines are a step brighter, so each page's layout shows on the panel.
+- OSC: the layered wavetable frames behind the main wave sit on whole pixels of the FM-1's screen and are a little
+  brighter.
+
 ## 1.0.0-beta3 (beta)
 
 A crisper screen.
