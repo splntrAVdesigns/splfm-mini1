@@ -94,11 +94,10 @@ static const uint8_t PAL_RGB[NPAL][3][3] = {
 #define C_BORDER RGB(46, 52, 63)
 #define C_GRID RGB(29, 34, 42)
 #define C_TXT RGB(242, 245, 247)
-#define C_LBL RGB(138, 148, 163)
-#define C_LBL2 RGB(124, 134, 148)
+#define C_LBL RGB(170, 179, 193)
+#define C_LBL2 RGB(138, 148, 162)
 #define C_TRACK RGB(44, 50, 60)
 #define C_CYAN RGB(34, 211, 238)
-#define C_KNOB RGB(63, 183, 208)
 #define C_LITBG RGB(14, 35, 41)
 #define C_CHIP RGB(12, 14, 17)
 #define C_CHIPBD RGB(52, 59, 71)
@@ -433,10 +432,11 @@ static void px_max(int32_t x, int32_t y, uint16_t c);
 /* one piece of a stroke: the segment (ax, ay) .. (bx, by), in sixteenths of a pixel, about 1.7 px wide; each pixel lit
  * by how much of it the stroke covers (its centre's distance from the segment), brighter where strokes meet */
 #define STROKE_HW16 14                   /* half the stroke's width, in sixteenths */
-static void stroke_seg(int32_t ax, int32_t ay, int32_t bx, int32_t by, uint16_t c)
+/* a segment hw16 sixteenths of a pixel either side of its line (ends rounded), lit over what is there (px_max) */
+static void stroke_seg_w(int32_t ax, int32_t ay, int32_t bx, int32_t by, uint16_t c, int32_t hw16)
 {
-    int32_t x, y, xa = (ax < bx ? ax : bx) >> 4, xb = (ax > bx ? ax : bx) >> 4;
-    int32_t ya = ((ay < by ? ay : by) >> 4) - 2, yb = ((ay > by ? ay : by) >> 4) + 2;
+    int32_t x, y, m = (hw16 + 8) / 16 + 1, xa = ((ax < bx ? ax : bx) >> 4) - m + 1, xb = ((ax > bx ? ax : bx) >> 4) + m - 1;
+    int32_t ya = ((ay < by ? ay : by) >> 4) - m, yb = ((ay > by ? ay : by) >> 4) + m;
     float dx = (float)(bx - ax), dy = (float)(by - ay), ll = dx * dx + dy * dy;
     for (x = xa - 1; x <= xb + 1; x++)
         for (y = ya; y <= yb; y++) {
@@ -446,14 +446,18 @@ static void stroke_seg(int32_t ax, int32_t ay, int32_t bx, int32_t by, uint16_t 
             ex = px - t * dx;
             ey = py - t * dy;
             d = ex * ex + ey * ey;
-            if (d >= (float)((STROKE_HW16 + 8) * (STROKE_HW16 + 8)))
+            if (d >= (float)((hw16 + 8) * (hw16 + 8)))
                 continue;                                       /* (clear of the stroke: no root taken) */
             d = fm_sqrtf(d);                                    /* sixteenths */
-            cov = (int32_t)((float)(STROKE_HW16 + 8) - d) * 16; /* 0 .. 256: full inside, a pixel's fade at the edge */
+            cov = (int32_t)((float)(hw16 + 8) - d) * 16; /* 0 .. 256: full inside, a pixel's fade at the edge */
             if (cov <= 0)
                 continue;
             px_max(x, y, cov >= 256 ? c : scale565(c, (uint32_t)cov));
         }
+}
+static void stroke_seg(int32_t ax, int32_t ay, int32_t bx, int32_t by, uint16_t c)
+{
+    stroke_seg_w(ax, ay, bx, by, c, STROKE_HW16);
 }
 /* a curve through ys[0..n-1] (rows in sixteenths of a pixel: y16), a point a column from x0, in the palette (column i
  * takes grad[gi + i]): smooth, one stroke wide, no halo; with fill_to >= 0, filled below it to that row, fading */
@@ -530,23 +534,44 @@ static float ang2(float y, float x)
         a = 3.14159265f - a;
     return y < 0.0f ? -a : a;
 }
-/* a knob: its 270 degree track, 3 px wide at radius 12, the part up to the value lit, and a white mark at the value;
- * every edge anti-aliased (the pixels worked out by their distance from the centre and their angle on the arc) */
+/* a knob, drawn for the FM-1's 240 px panel: a 270 degree track 4 px wide at radius 13, the part up to the value lit;
+ * inside it a shaded cap (lighter at the top, a fine rim) with a white pointer at the value. Every edge is
+ * anti-aliased: each pixel is worked out by its distance from the centre and its angle on the arc. */
+#define KNOB_R 13.0f       /* the track's centre line */
+#define KNOB_HW 2.0f       /* half its width */
+#define KNOB_CAP 9.0f      /* the cap's radius */
+#define C_CAP_T RGB(64, 72, 86)
+#define C_CAP_B RGB(26, 30, 37)
+#define C_CAP_RIM RGB(92, 102, 118)
 static void ui_ring(int32_t cx, int32_t cy, float frac, int lit)
 {
     const float A0 = 2.35619449f, SPAN = 4.71238898f, TWO_PI = 6.28318531f;
-    float lt = fm_clampf(frac, 0.0f, 1.0f) * SPAN;
-    uint16_t on = lit ? C_CYAN : C_KNOB;
-    int32_t dx, dy;
-    for (dy = -15; dy <= 15; dy++)
-        for (dx = -15; dx <= 15; dx++) {
-            float d = fm_sqrtf((float)(dx * dx + dy * dy)), cr = 2.0f - fm_fabsf(d - 12.0f), t, ca, m;
+    float lt = fm_clampf(frac, 0.0f, 1.0f) * SPAN, pa = A0 + lt, ux = fm_cosf(pa), uy = fm_sinf(pa);
+    uint16_t on = lit ? mix565c(C_CYAN, C_TXT, 110u) : C_CYAN;
+    int32_t dx, dy, lim = (int32_t)(KNOB_R + KNOB_HW) + 1;
+    for (dy = -lim; dy <= lim; dy++)
+        for (dx = -lim; dx <= lim; dx++) {
+            float d = fm_sqrtf((float)(dx * dx + dy * dy)), cr = KNOB_HW + 0.5f - fm_fabsf(d - KNOB_R), t, ca, m;
+            if (d < KNOB_CAP + 0.5f) {                         /* the cap: shaded top to bottom, a rim, a pointer */
+                float g = fm_clampf(((float)dy + KNOB_CAP) / (2.0f * KNOB_CAP), 0.0f, 1.0f), along, across, pc;
+                uint16_t c = mix565c(C_CAP_T, C_CAP_B, cov256(g));
+                float rim = 1.0f - fm_fabsf(d - (KNOB_CAP - 0.6f));
+                if (rim > 0.0f)
+                    c = mix565c(c, C_CAP_RIM, cov256(rim * (1.0f - g)));
+                along = (float)dx * ux + (float)dy * uy;       /* the pointer: from 3 px out to the rim, 2 px wide */
+                across = fm_fabsf((float)dx * uy - (float)dy * ux);
+                pc = fm_minf(1.5f - across, fm_minf(along - 2.5f, KNOB_CAP - 0.8f - along) + 0.5f);
+                if (pc > 0.0f)
+                    c = mix565c(c, C_TXT, cov256(pc));
+                px_blend(cx + dx, cy + dy, c, cov256(KNOB_CAP + 0.5f - d));
+                continue;
+            }
             if (cr <= 0.0f)
                 continue;
             t = ang2((float)dy, (float)dx) - A0;
             while (t < 0.0f)
                 t += TWO_PI;
-            if (t <= SPAN)                                   /* on the arc: full, faded at its two ends */
+            if (t <= SPAN)                                   /* on the arc: full, its two ends rounded off */
                 ca = fm_minf(t, SPAN - t) * d + 0.5f;
             else                                             /* in the gap at the bottom: only the ends' fade */
                 ca = 0.5f - fm_minf(t - SPAN, TWO_PI - t) * d;
@@ -557,7 +582,6 @@ static void ui_ring(int32_t cx, int32_t cy, float frac, int lit)
                 m = 0.0f;
             px_blend(cx + dx, cy + dy, mix565c(C_TRACK, on, cov256(m)), cov256(fm_minf(cr, 1.0f) * fm_minf(ca, 1.0f)));
         }
-    aa_disc((float)cx + fm_cosf(A0 + lt) * 12.0f, (float)cy + fm_sinf(A0 + lt) * 12.0f, 1.7f, C_TXT);
 }
 
 /* ------------------------------------------------------------ live pictures --- */
@@ -1944,7 +1968,6 @@ static float intro_wave(float x, float t, float amp)
 
 static void intro_scene(int32_t y0, int32_t h, uint32_t ms)
 {
-    static const uint8_t GLOW[5] = {28, 80, 255, 80, 28};   /* a soft line: its rows above and below, faded */
     float t = (float)ms / 1000.0f;
     int32_t y, i, cy = 116;              /* (the rule's row: where the trace comes to rest) */
     float draw = smooth01(t / 0.9f);     /* the trace's head, across in 0.9 s */
@@ -1958,23 +1981,28 @@ static void intro_scene(int32_t y0, int32_t h, uint32_t ms)
         if (i < 4)
             cv_rect(0, 40 + i * 32 - y0, 240, 1, ink_mix(C_INK, 14u, 104));
     }
-    {                                    /* the trace: drawn in, breathing, then settled into the rule */
+    {                                    /* the trace: drawn in, breathing, then settled into the rule: one smooth
+                                          * stroke (a pixel and a half wide) in a soft halo, placed in sixteenths of a
+                                          * pixel, so its bends and its slow rise and fall never step */
         float amp = 20.0f * (1.0f - settle), half = 100.0f - 25.0f * settle;   /* (200 px wide down to the rule's 150) */
-        int32_t n = (int32_t)(draw * 240.0f), j, k, px = 0, py = 0;
-        for (j = 0; j <= n && j < 240; j++) {
-            float x = (float)j / 239.0f;
-            int32_t sx = 120 + (int32_t)((x * 2.0f - 1.0f) * half), sy = cy + (int32_t)(intro_wave(x, t, amp) + 0.5f) - y0;
-            if (j)
-                for (k = 0; k < 5; k++) {
-                    uint16_t c = k == 2 ? (settle < 1.0f ? white_mix(C_INK) : C_INK) : ink_mix(C_INK, GLOW[k], cy);
-                    cv_line(px, py + k - 2, sx, sy + k - 2, c);
-                }
-            px = sx, py = sy;
-        }
+        int32_t n = (int32_t)(draw * 240.0f), j, pass, px = 0, py = 0;
+        uint16_t core = settle < 1.0f ? white_mix(C_INK) : C_INK;
+        static const uint8_t HALO[3] = {36, 96, 0};   /* the halo's two rings, then the line (0: core) */
+        static const uint8_t HW[3] = {40, 24, 12};    /* their half widths, sixteenths */
+        for (pass = 0; pass < 3 && cy + 28 >= y0 && cy - 28 < y0 + h; pass++)   /* (in this strip only) */
+            for (j = 0; j <= n && j < 240; j += HALO[pass] ? 2 : 1) {   /* (the soft halo: a point every 2 px) */
+                float x = (float)j / 239.0f;
+                int32_t sx = (int32_t)((120.0f + (x * 2.0f - 1.0f) * half) * 16.0f);
+                int32_t sy = (int32_t)(((float)(cy - y0) + intro_wave(x, t, amp)) * 16.0f);
+                if (j)
+                    stroke_seg_w(px, py, sx, sy, HALO[pass] ? ink_mix(C_INK, HALO[pass], cy) : core, HW[pass]);
+                px = sx, py = sy;
+            }
         if (n > 0 && n < 240) {          /* the drawing head: a bright point in a halo */
-            cv_rect(px - 3, py - 3, 7, 7, ink_mix(C_INK, 60u, cy));
-            cv_rect(px - 2, py - 2, 5, 5, ink_mix(C_INK, 140u, cy));
-            cv_rect(px - 1, py - 1, 3, 3, C_TXT);
+            float hx = (float)px / 16.0f, hy = (float)py / 16.0f;
+            aa_disc(hx, hy, 4.0f, ink_mix(C_INK, 70u, cy));
+            aa_disc(hx, hy, 2.6f, ink_mix(C_INK, 150u, cy));
+            aa_disc(hx, hy, 1.5f, C_TXT);
         }
     }
     if (word > 0.0f) {                   /* SPLFM-MINI1, white, rising in over the rule */

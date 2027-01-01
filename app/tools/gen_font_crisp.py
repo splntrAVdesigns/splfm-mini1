@@ -11,6 +11,10 @@ with the same faces, sizes, metrics and glyph ranges (every layout stays where i
   is mostly half-lit edge pixels (73 % of XS's lit pixels), which the panel shows as grey fuzz around thin strokes;
   lifted, the strokes read solid and the edges stay smooth.
 - the space is a pixel wider in the small faces (SPACE below): at 2 px, "AMP ENVELOPE" read as one word.
+- the two smallest faces (T, XS) are drawn from Barlow Bold instead of SemiBold (FACE below), with SemiBold's line
+  metrics, so nothing moves: the advances are the same, and the stems go from about 1.4 px to 1.7 px wide, so fewer
+  of them fall across two half-lit columns. The faintest edge pixels (under FLOOR) are dropped too: on the panel they
+  read as a grey haze around each letter.
 
 Everything else (the header's format, font_full / font_trim / font_pack) is gen_font.py's own: this loads it and calls
 its main() with the rendering replaced. build.py hands those three settings to gen_font.py but not to an app's
@@ -32,6 +36,18 @@ STEMS = {
     ("BarlowSemiCondensed-Bold.ttf", 15): 0.60,       # B: values, headers
     ("BarlowSemiCondensed-SemiBold.ttf", 23): 0.75,   # M
     ("BarlowSemiCondensed-Bold.ttf", 31): 0.75,       # L: the sound's name
+}
+# the face drawn in place of a role's own (its metrics are still the role's own), by (file, px)
+FACE = {
+    ("BarlowSemiCondensed-SemiBold.ttf", 10): "BarlowSemiCondensed-Bold.ttf",
+    ("BarlowSemiCondensed-SemiBold.ttf", 12): "BarlowSemiCondensed-Bold.ttf",
+}
+# coverage under this (0..1) is dropped before the gamma, by (file, px)
+FLOOR = {
+    ("BarlowSemiCondensed-SemiBold.ttf", 10): 0.10,
+    ("BarlowSemiCondensed-SemiBold.ttf", 12): 0.10,
+    ("BarlowSemiCondensed-Medium.ttf", 15): 0.06,
+    ("BarlowSemiCondensed-Bold.ttf", 15): 0.06,
 }
 # extra pixels on the space's advance, by (file, px)
 SPACE = {
@@ -59,14 +75,17 @@ def crisp_render(gf):
         if ttf.endswith(".bdf") or pixel or gamma is None:
             return base_render(ttf, px, scale, pixel, first, last)
         # gen_font.py's TTF path (render), with the coverage lifted before it is cut to 0..15
-        font = ImageFont.truetype(str(gf.font_path(ttf)), px)
+        own = ImageFont.truetype(str(gf.font_path(ttf)), px)              # the role's face: its line metrics
+        font = ImageFont.truetype(str(gf.font_path(FACE.get(key, ttf))), px) if key in FACE else own
         feats = ["tnum"]
         if not features.check("raqm"):
             raise SystemExit("gen_font_crisp: Pillow has no raqm for the tabular figures (see gen_font.py)")
-        asc, desc = font.getmetrics()
-        top = max(0, font.getbbox("A8|(", features=feats)[1] - 1)
+        asc, desc = own.getmetrics()
+        top = max(0, own.getbbox("A8|(", features=feats)[1] - 1)
         h = asc + desc - top
-        lut = [min(15, int(round(15.0 * (v / 255.0) ** gamma))) if v else 0 for v in range(256)]
+        lo = FLOOR.get(key, 0.0)
+        lut = [min(15, int(round(15.0 * max(0.0, (v / 255.0 - lo) / (1.0 - lo)) ** gamma))) if v else 0
+               for v in range(256)]
         glyphs = []
         for c in range(first, last + 1):
             ch = chr(c)
