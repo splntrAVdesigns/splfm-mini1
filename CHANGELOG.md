@@ -1,5 +1,16 @@
 # Changelog
 
+## 1.0.0-beta3 (beta)
+
+A crisper screen.
+
+**Package:** `splfm-mini1-1.0.0-beta3.fwsc`, identity `FM-1_2577010000`, the same as 1.0.0-beta1.
+
+- Text: the labels, values and names are drawn with solid strokes instead of grey edges, and words have a pixel
+  more space between them. The same typeface and sizes, so every page keeps its layout.
+- Curves: the ENV, MOD ENV, FM, LFO, filter, SUB, SPACE and OSC pictures and the Play scope are drawn as one smooth
+  line about 1.7 pixels wide, with no stair steps and no glow around it. The scope no longer looks jagged on low notes.
+
 ## 1.0.0-beta2 (beta)
 
 Fixes and screen mirroring for 1.0.0-beta1 testers.
