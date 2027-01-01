@@ -1039,7 +1039,7 @@ static void input(void)
     }
     if (ui.save_t) {                         /* SAVE: held 0.6 s, the save screen; a press, the settings */
         if (btn >> B_SAVE & 1u) {
-            if (plat_ms() - ui.save_t >= 600u) {
+            if ((int32_t)(plat_ms() - ui.save_t) >= 600) {   /* (signed: save_t is plat_ms() | 1, a ms ahead on an even one) */
                 ui.save_t = 0;
                 save_begin();
             }

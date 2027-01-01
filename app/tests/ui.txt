@@ -618,3 +618,17 @@ midi B0 7B 00
 tap LFO
 wait 30
 expect page 0
+# SAVE: a press saves the settings whichever millisecond it lands on (save_t is plat_ms() | 1: on an even one it was
+# a millisecond ahead, and the hold's test took the press for a hold: the save screen)
+turn ALGO 1
+wait 300
+tap SAVE
+wait 30
+expect save_mode 0
+expect dirty 0
+turn ALGO -1
+wait 301
+tap SAVE
+wait 30
+expect save_mode 0
+expect dirty 0

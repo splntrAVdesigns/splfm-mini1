@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+- SAVE: a press saves the settings again every time. In 1.0.0-beta1 about half of presses opened the save screen
+  instead, as if SAVE had been held.
+- Memory: the RAM is laid out as one budget (`ram_layout = "packed"`), which frees the slack of the old fixed regions
+  for later features.
+
 ## 1.0.0-beta1 (beta)
 
 The first public build of SPLFM-MINI1, for testers. Back up your FM-1 with M-Flasher before installing, and keep
