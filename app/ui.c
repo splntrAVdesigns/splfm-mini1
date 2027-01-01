@@ -427,33 +427,47 @@ static void ui_grid(int32_t x, int32_t y, int32_t w, int32_t h, int32_t sx, int3
         cv_rect(x + 1, i, w - 2, 1, C_GRID);
 }
 
-/* a glowing line through ys[0..n-1] from x0, in the palette (column i takes grad[gi + i]); with fill_to >= 0, filled
- * below it to that row, fading */
-static void ui_wave(const int16_t *ys, int32_t n, int32_t x0, int32_t gi, int32_t fill_to)
+/* a curve's row in sixteenths of a pixel (ui_curve's points) */
+static int16_t y16(float y) { return (int16_t)iround(y * 16.0f); }
+static void px_max(int32_t x, int32_t y, uint16_t c);
+/* one piece of a stroke: the segment (ax, ay) .. (bx, by), in sixteenths of a pixel, about 1.7 px wide; each pixel lit
+ * by how much of it the stroke covers (its centre's distance from the segment), brighter where strokes meet */
+#define STROKE_HW16 14                   /* half the stroke's width, in sixteenths */
+static void stroke_seg(int32_t ax, int32_t ay, int32_t bx, int32_t by, uint16_t c)
+{
+    int32_t x, y, xa = (ax < bx ? ax : bx) >> 4, xb = (ax > bx ? ax : bx) >> 4;
+    int32_t ya = ((ay < by ? ay : by) >> 4) - 2, yb = ((ay > by ? ay : by) >> 4) + 2;
+    float dx = (float)(bx - ax), dy = (float)(by - ay), ll = dx * dx + dy * dy;
+    for (x = xa - 1; x <= xb + 1; x++)
+        for (y = ya; y <= yb; y++) {
+            float px = (float)(x * 16 - ax), py = (float)(y * 16 - ay), t = ll > 0.0f ? (px * dx + py * dy) / ll : 0.0f, ex, ey, d;
+            int32_t cov;
+            t = fm_clampf(t, 0.0f, 1.0f);
+            ex = px - t * dx;
+            ey = py - t * dy;
+            d = ex * ex + ey * ey;
+            if (d >= (float)((STROKE_HW16 + 8) * (STROKE_HW16 + 8)))
+                continue;                                       /* (clear of the stroke: no root taken) */
+            d = fm_sqrtf(d);                                    /* sixteenths */
+            cov = (int32_t)((float)(STROKE_HW16 + 8) - d) * 16; /* 0 .. 256: full inside, a pixel's fade at the edge */
+            if (cov <= 0)
+                continue;
+            px_max(x, y, cov >= 256 ? c : scale565(c, (uint32_t)cov));
+        }
+}
+/* a curve through ys[0..n-1] (rows in sixteenths of a pixel: y16), a point a column from x0, in the palette (column i
+ * takes grad[gi + i]): smooth, one stroke wide, no halo; with fill_to >= 0, filled below it to that row, fading */
+static void ui_curve(const int16_t *ys, int32_t n, int32_t x0, int32_t gi, int32_t fill_to)
 {
     int32_t i, y;
-    for (i = 0; i < n; i++) {
-        int32_t lo = ys[i], hi = ys[i], g = clamp(gi + i, 0, VW - 1);
-        if (i) {
-            lo = ys[i - 1] < lo ? ys[i - 1] : lo;
-            hi = ys[i - 1] > hi ? ys[i - 1] : hi;
+    if (fill_to >= 0)
+        for (i = 0; i < n; i++) {
+            int32_t g = clamp(gi + i, 0, VW - 1), top = (ys[i] + 8) >> 4;
+            for (y = top + 2; y < fill_to; y++)
+                cv_pset(x0 + i, y, scale565(grad[g], (uint32_t)(70 * (fill_to - y) / (fill_to - top + 1))));
         }
-        if (fill_to >= 0)
-            for (y = ys[i] + 2; y < fill_to; y++)
-                cv_pset(x0 + i, y, scale565(grad[g], (uint32_t)(70 * (fill_to - y) / (fill_to - ys[i] + 1))));
-        for (y = lo - 2; y <= hi + 2; y++)
-            cv_pset(x0 + i, y, glow[g]);
-    }
-    for (i = 0; i < n; i++) {
-        int32_t lo = ys[i], hi = ys[i], g = clamp(gi + i, 0, VW - 1);
-        if (i) {
-            lo = ys[i - 1] < lo ? ys[i - 1] : lo;
-            hi = ys[i - 1] > hi ? ys[i - 1] : hi;
-        }
-        for (y = lo; y <= hi + 1; y++)
-            cv_pset(x0 + i, y, grad[g]);
-        cv_pset(x0 + i, ys[i], white_mix(grad[g]));
-    }
+    for (i = 1; i < n; i++)
+        stroke_seg((x0 + i - 1) * 16, ys[i - 1], (x0 + i) * 16, ys[i], grad[clamp(gi + i, 0, VW - 1)]);
 }
 
 static void ui_dot(int32_t x, int32_t y, uint16_t ring, uint16_t core)   /* a puck: a 7 px disc in a halo */
@@ -803,9 +817,7 @@ static void disp_osc(void)
         for (i = 1; i < 187; i++) {
             int32_t x = (DX + 15 + i) * 16;
             uint16_t c = grad[clamp(15+i,0,VW-1)];
-            aa_line(x-16, ys[i-1]-16, x, ys[i]-16, scale565(c, 72u));
-            aa_line(x-16, ys[i-1]+16, x, ys[i]+16, scale565(c, 72u));
-            aa_line(x-16, ys[i-1], x, ys[i], c);
+            stroke_seg(x - 16, ys[i - 1], x, ys[i], c);
         }
     }
     if (v >= 0)                          /* each voice's place in the table, under the picture (the newest white) */
@@ -837,12 +849,12 @@ static void disp_fm(void)
         prev = mod;
         if (i % 4 < 2)                   /* the modulator, dashed */
             cv_pset(DX + 12 + i, DY + 58 - (int32_t)(mod * 12.0f), C_BACK);
-        ys[i] = (int16_t)(DY + 58 - (int32_t)(fm_sinf(6.2831853f * t + idx * mod) * 26.0f));
+        ys[i] = y16((float)(DY + 58) - fm_sinf(6.2831853f * t + idx * mod) * 26.0f);
     }
-    ui_wave(ys, 200, DX + 12, 12, -1);
+    ui_curve(ys, 200, DX + 12, 12, -1);
     if (v >= 0) {
         i = clamp((int32_t)(display_viz.voice[v].guide * 199.0f), 0, 199);
-        ui_head(DX + 12 + i, ys[i], DY + 18, DY + 94);
+        ui_head(DX + 12 + i, (ys[i] + 8) >> 4, DY + 18, DY + 94);
         cv_text(DX + 12, DY + 84, &FONT_XS, "PHASE /256", C_LBL2);
     }
     pg.viz_shown = v >= 0;
@@ -884,7 +896,7 @@ static void env_curve(float a, float d, float s, float r, int flip, int menv)
             v = s + (1.0f - s) * fm_expf(-4.0f);
         else
             v = (s + (1.0f - s) * fm_expf(-4.0f)) * fm_expf(-4.0f * (t - a - d - hold) / r);
-        ys[i] = (int16_t)(flip ? top + v * h : base - v * h);
+        ys[i] = y16(flip ? top + v * h : base - v * h);
     }
     for (i = 0; i < 3; i++) {            /* the stages' edges */
         float te = i == 0 ? a : i == 1 ? a + d : a + d + hold;
@@ -892,7 +904,7 @@ static void env_curve(float a, float d, float s, float r, int flip, int menv)
         for (y = (int32_t)top; y < (int32_t)base; y += 3)
             cv_pset(x, y, C_TRACK);
     }
-    ui_wave(ys, 200, DX + 12, 12, (int32_t)(flip ? top : base));
+    ui_curve(ys, 200, DX + 12, 12, (int32_t)(flip ? top : base));
     if (nv >= 0)
         for (k = 0; k < SPLFM_MAX_VOICES; k++) {
             uint32_t vi = (k + (uint32_t)nv + 1u) % SPLFM_MAX_VOICES;
@@ -904,7 +916,7 @@ static void env_curve(float a, float d, float s, float r, int flip, int menv)
             e = fm_clampf(e, 0.0f, 1.0f);
             t = env_time(a, d, s, r, hold, e, st);
             x = DX + 12 + clamp((int32_t)(t / tot * 199.0f), 0, 199);
-            y = (int32_t)(flip ? top + e * h : base - e * h);
+            y = iround(flip ? top + e * h : base - e * h);
             if ((int32_t)vi == nv)
                 ui_head(x, y, (int32_t)top, (int32_t)base);
             else
@@ -1096,10 +1108,10 @@ static void disp_space(void)
     for (i = 0; i < 200u; i++) {
         float t = (float)i / 149.0f * 8.0f, v = t < rt ? mix * (1.0f - t / rt) : 0.0f;
         v *= 1.0f + 0.25f * ch * fm_sinf((float)i * 0.25f);
-        ys[i] = (int16_t)(DY + 76 - (int32_t)(v * 50.0f));
+        ys[i] = y16((float)(DY + 76) - v * 50.0f);
     }
     if (mix > 0.0f)
-        ui_wave(ys, 150, DX + 12, 12, DY + 76);
+        ui_curve(ys, 150, DX + 12, 12, DY + 76);
     cv_rect(DX + 12, DY + 77, 150, 1, C_TRACK);
     for (i = 0; i < 3u; i++) {           /* OTT: low, mid, high; the gain up from the line, or down */
         float g = pg.p[SPLFM_OTT] > 0.0f ? syn.ott_g[i] : 1.0f;
@@ -1151,19 +1163,19 @@ static void lfo_draw(uint32_t shape_id, float phase, float rate, float actual, i
     for (i = 0; i < 200; i++) {
         float p = (float)i / 100.0f;
         p -= (float)(int32_t)p;
-        ys[i] = (int16_t)(DY + 54 - (int32_t)(lfo_at(shape, shape == 3 ? (float)i / 200.0f : p) * 24.0f));
+        ys[i] = y16((float)(DY + 54) - lfo_at(shape, shape == 3 ? (float)i / 200.0f : p) * 24.0f);
     }
-    ui_wave(ys, 200, DX + 12, 12, -1);
+    ui_curve(ys, 200, DX + 12, 12, -1);
     if (retrig && nv >= 0)
         for (k = 0; k < SPLFM_MAX_VOICES; k++)
             if ((on >> k & 1u) && (int32_t)k != nv) {
                 x = rate > 12.0f ? 99 : clamp((int32_t)(display_viz.voice[k].l2 * 100.0f), 0, 199);
-                ui_pip(DX + 12 + x, DY + 54 - (int32_t)(display_viz.voice[k].l2_value * 24.0f));
+                ui_pip(DX + 12 + x, iround((float)(DY + 54) - display_viz.voice[k].l2_value * 24.0f));
             }
     /* On a 30 Hz LCD, fast phase motion aliases. Show the actual modulation
      * value at a fixed marker instead of a falsely reversed playhead. */
     x = rate > 12.0f ? 99 : clamp((int32_t)(phase * 100.0f), 0, 199);
-    ui_head(DX + 12 + x, DY + 54 - (int32_t)(actual * 24.0f), DY + 20, DY + 82);
+    ui_head(DX + 12 + x, iround((float)(DY + 54) - actual * 24.0f), DY + 20, DY + 82);
     if (rate > 12.0f) cv_text(DX + 12, DY + 18, &FONT_XS, "FAST: LEVEL", C_LBL2);
 }
 static void disp_lfo(void)
@@ -1220,9 +1232,9 @@ static void disp_fx(void)
     for (i = 0; i < 108; i++) {
         float f = 30.0f * fm_powf(600.0f, (float)i / 107.0f), w = f / fc, m;
         m = 1.0f / fm_sqrtf((1.0f - w * w) * (1.0f - w * w) + w * w * k * k);
-        ys[i] = (int16_t)clamp(DY + 44 - (int32_t)(20.0f * fm_log2f(m) * 0.30103f * 1.6f), DY + 20, DY + 94);
+        ys[i] = y16(fm_clampf((float)(DY + 44) - 20.0f * fm_log2f(m) * 0.30103f * 1.6f, (float)(DY + 20), (float)(DY + 94)));
     }
-    ui_wave(ys, 108, DX + 110, 110, DY + 96);
+    ui_curve(ys, 108, DX + 110, 110, DY + 96);
     cv_text(DX + 112, DY + 17, &FONT_XS, "FILTER", C_LBL);
 }
 
@@ -1288,9 +1300,9 @@ static void disp_sub(void)
     for (i = 0; i < 200; i++) {          /* the sub */
         float ph = (float)i / (50.0f * (float)oct);
         float y = sq ? (ph - (float)(int32_t)ph < 0.5f ? 1.0f : -1.0f) : fm_sinf(6.2831853f * ph);
-        ys[i] = (int16_t)(DY + 40 - (int32_t)(y * (4.0f + lvl * 14.0f)));
+        ys[i] = y16((float)(DY + 40) - y * (4.0f + lvl * 14.0f));
     }
-    ui_wave(ys, 200, DX + 12, 12, -1);
+    ui_curve(ys, 200, DX + 12, 12, -1);
     for (i = 0; i < 200; i++) {          /* the noise, along the bottom */
         float w;
         seed ^= seed << 13;
@@ -1298,9 +1310,9 @@ static void disp_sub(void)
         seed ^= seed << 5;
         w = (float)(int32_t)seed * 4.656612873e-10f;
         lp += (w - lp) * a;
-        ys[i] = (int16_t)(DY + 80 - (int32_t)fm_clampf(lp * comp * (3.0f + nl * 15.0f), -15.0f, 15.0f));
+        ys[i] = y16((float)(DY + 80) - fm_clampf(lp * comp * (3.0f + nl * 15.0f), -15.0f, 15.0f));
     }
-    ui_wave(ys, 200, DX + 12, 112, -1);
+    ui_curve(ys, 200, DX + 12, 112, -1);
     cv_text(DX + 6, DY + 17, &FONT_XS, "SUB", C_LBL);
     cv_text(DX + 6, DY + 62, &FONT_XS, "NOISE", C_LBL);
 }
@@ -1340,9 +1352,9 @@ static void disp_filter(void)
     }
     for (i = 0; i < 200; i++) {
         float f = 30.0f * fm_powf(600.0f, (float)i / 199.0f), m = filt_mag(type, f / fc, k);
-        ys[i] = (int16_t)clamp(DY + 50 - (int32_t)(20.0f * fm_log2f(m + 1e-6f) * 0.30103f * 1.2f), DY + 20, DY + 94);
+        ys[i] = y16(fm_clampf((float)(DY + 50) - 20.0f * fm_log2f(m + 1e-6f) * 0.30103f * 1.2f, (float)(DY + 20), (float)(DY + 94)));
     }
-    ui_wave(ys, 200, DX + 12, 12, DY + 94);
+    ui_curve(ys, 200, DX + 12, 12, DY + 94);
     if (pg.p[SPLFM_FILTER_DRIVE] > 0.01f) {   /* drive: a mark, brighter as it goes */
         char t[12];
         t[0] = 0;
@@ -1473,7 +1485,8 @@ static void ui_footer(int32_t y, int left_preset)
     uint32_t pct = plat_master() * 100u / 4096u;
     t[0] = 0;
     if (ui.save_mode) {                  /* the save screen: how it works */
-        cv_text(8, y, &FONT_XS, "PRESET: SLOT   SAVE: SAVE IT   OTHER: CANCEL", C_CYAN);
+        static const char *const HOW = "PRESET: SLOT  SAVE: SAVE IT  OTHER: CANCEL";   /* (centred: it fills the width) */
+        cv_text((240 - text_w(&FONT_XS, HOW)) / 2, y, &FONT_XS, HOW, C_CYAN);
         return;
     }
     if (pg.detail) {                     /* GLO: where the CPU goes (voice, fx, limiter) */
@@ -1761,11 +1774,17 @@ static void draw_scope(int32_t y0, int32_t h)
     }
     g = (float)(h / 2 - 8) / (float)(peak > 800 ? peak : 800);   /* auto gain, smoothed: quiet notes fill it too */
     pg.scope_gain += (g - pg.scope_gain) * 0.25f;
-    for (i = 0; i < VW - 2; i++) {
-        int32_t v = scope_snap[t0 + (int32_t)((float)i * step)];
-        ys[i] = (int16_t)clamp(mid - (int32_t)((float)v * pg.scope_gain), y0 + 3, y0 + h - 4);
+    for (i = 0; i < VW - 2; i++) {       /* each column the mean of the samples it spans (one sample a column aliases) */
+        int32_t j0 = t0 + (int32_t)((float)i * step), j1 = t0 + (int32_t)((float)(i + 1) * step), j, sum = 0;
+        float v;
+        if (j1 <= j0)
+            j1 = j0 + 1;
+        for (j = j0; j < j1; j++)
+            sum += scope_snap[j];
+        v = (float)sum / (float)(j1 - j0);
+        ys[i] = y16(fm_clampf((float)mid - v * pg.scope_gain, (float)(y0 + 3), (float)(y0 + h - 4)));
     }
-    ui_wave(ys, VW - 2, DX + 1, 1, y0 + h - 2);
+    ui_curve(ys, VW - 2, DX + 1, 1, y0 + h - 2);
 }
 
 static void draw_bars(int32_t y0, int32_t h)
