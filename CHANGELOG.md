@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- SAVE: a press saves the settings again every time. In 1.0.0-beta1 about half of presses opened the save screen
+  instead, as if SAVE had been held.
 - Screen mirroring: a viewer on a computer, phone or tablet (FM-1 Big Screen, or fm1-base's web/mirror) can show the
   FM-1's screen large over USB, and play its panel. Nothing runs until a viewer asks. While one watches, the knobs and
   MIDI in can respond a little later on the moving pages; the sound, the sequencer and MIDI clock out keep time.
