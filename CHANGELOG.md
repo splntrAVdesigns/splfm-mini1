@@ -10,8 +10,6 @@ Bolder knobs, sharper small text, a smooth intro.
 - Small text: labels and units are drawn from Barlow's bold weight, with the same spacing (nothing moves), cleaner
   edges and a step brighter.
 - Intro: the waveform at start-up is one smooth line in a soft glow, with no steps on its bends, and a round head.
-- Buttons: the button for the page on screen lights (HOME on the Play view, GLO on GLO's pages, and the other page
-  buttons on theirs); SAVE lights only while saving a preset and blinks twice when it's saved.
 
 ## 1.0.0-beta4 (beta)
 
