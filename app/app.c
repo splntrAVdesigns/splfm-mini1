@@ -616,6 +616,7 @@ static struct {
     uint8_t save_mode;                   /* the save screen: PRESET picks the slot */
     uint32_t save_slot;
     uint32_t lit_btn, mid_btn;           /* the buttons lit, and half-lit */
+    uint32_t saved_at;                   /* a patch saved at (0: not blinking): SAVE blinks twice */
 } ui;
 
 static void text_cat(char *d, const char *s)
@@ -952,6 +953,7 @@ static void save_commit(void)
     }
     upper(name, name);
     app_say(t, name);
+    ui.saved_at = plat_ms() | 1u;        /* SAVE blinks twice (page_lights) */
     ui.redraw = 1;
 }
 
@@ -961,6 +963,29 @@ static uint32_t key_lit(int32_t note)       /* the key a note sounds on, at this
 {
     int32_t k = note - 53 - 12 * set.octave;
     return note >= 0 && k >= 0 && k < NKEYS ? 1u << k : 0u;
+}
+/* the button for the page on screen, lit: HOME the Play view, each page its button (PAGE_BTN: EDIT OSC, SEL FM, ENV, LFO,
+ * FX, GLO, SEQ), a second or third page its first page's (FILTER and SPACE FX, MOD ENV ENV, LFO 2 and the MATRIX LFO,
+ * VOICE and SUB EDIT, ARP and BANKS GLO). SAVE lights while held and on the save screen (the page button then dark: the
+ * save screen is on the display), and blinks twice once a patch is saved */
+static uint32_t page_lights(void)
+{
+    uint32_t pgi = page_parent(pg.page), b;
+    if (pgi == PG_ARP || pgi == PG_BANKS)
+        pgi = PG_GLOBAL;
+    if (ui.saved_at) {                       /* saved: off, on, off, on (150 ms each), then the page's button */
+        int32_t t = (int32_t)(plat_ms() - ui.saved_at);   /* (signed: saved_at is plat_ms() | 1, as save_t) */
+        if (t < 0)
+            t = 0;
+        if (t >= 600)
+            ui.saved_at = 0;
+        else
+            return (PAGE_BTN[pgi] < NB ? 1u << PAGE_BTN[pgi] : 0u) | ((uint32_t)t / 150u & 1u) << B_SAVE;
+    }
+    if (ui.save_mode)
+        return 1u << B_SAVE;
+    b = PAGE_BTN[pgi];
+    return b < NB ? 1u << b : 0u;
 }
 static void input(void)
 {
@@ -1109,9 +1134,9 @@ static void input(void)
         if (n >= 0 && n < 128 && (midi_held[n >> 5] >> (n & 31) & 1u))
             ui.lit |= 1u << k;
     }
-    /* the buttons lit for what is on: ARP on (LATCH half-lit), PLAY while the pattern plays (red during step
-     * entry), REC during step entry; SAVE with changes to save */
-    ui.lit_btn = btn | (set_dirty ? 1u << B_SAVE : 0u) | (ui.arp == 1u ? 1u << B_ARP : 0u) |
+    /* the buttons lit for what is on: the page's button (page_lights; SAVE while saving), ARP on (LATCH half-lit),
+     * PLAY while the pattern plays (red during step entry), REC during step entry; a button held */
+    ui.lit_btn = (ui.saved_at ? btn & ~(1u << B_SAVE) : btn) | page_lights() | (ui.arp == 1u ? 1u << B_ARP : 0u) |
                  (ui.seq_play ? 1u << B_PLAY : 0u) | (ui.seq_rec ? 1u << B_REC : 0u);
     ui.mid_btn = ui.arp == 2u ? 1u << B_ARP : 0u;
     plat_glow(1);                            /* the unlit buttons glow, readable in the dark */
@@ -1330,6 +1355,9 @@ int app_expect(const char *what, int *got)
         *got = (int)ui.lit;
     else if (!strcmp(what, "lit_arp") || !strcmp(what, "lit_play") || !strcmp(what, "lit_rec"))   /* a button lit */
         *got = (int)(ui.lit_btn >> (what[4] == 'a' ? B_ARP : what[4] == 'p' ? B_PLAY : B_REC) & 1u);
+    else if (!strcmp(what, "lit_btns"))   /* the buttons lit (bit k: plat.h's B_*: FX 1, SEL 2, ENV 4, LFO 8, EDIT 16,
+                                           * GLO 32, HOME 64, SAVE 128, ARP 256, SEQ 512) */
+        *got = (int)ui.lit_btn;
     else if (!strcmp(what, "mid_arp"))  /* ARP half-lit */
         *got = (int)(ui.mid_btn >> B_ARP & 1u);
     else if (!strcmp(what, "save_mode"))  /* the save screen (SAVE held) */

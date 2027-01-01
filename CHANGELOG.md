@@ -1,5 +1,14 @@
 # Changelog
 
+## 1.0.0-beta6 (beta)
+
+The FM-1's buttons show the page on screen.
+
+**Package:** `splfm-mini1-1.0.0-beta6.fwsc`, identity `FM-1_2577010000`, the same as 1.0.0-beta1.
+
+- Buttons: the button for the page on screen lights (HOME on the Play view, GLO on GLO's pages, and the other page
+  buttons on theirs); SAVE lights only while saving a preset and blinks twice when it's saved.
+
 ## 1.0.0-beta5 (beta)
 
 Bolder knobs, sharper small text, a smooth intro.
