@@ -1,5 +1,16 @@
 # Changelog
 
+## 1.0.0-beta5 (beta)
+
+Bolder knobs, sharper small text, a smooth intro.
+
+**Package:** `splfm-mini1-1.0.0-beta5.fwsc`, identity `FM-1_2577010000`, the same as 1.0.0-beta1.
+
+- Knobs: a thicker lit track around a shaded cap, with a white pointer at the value.
+- Small text: labels and units are drawn from Barlow's bold weight, with the same spacing (nothing moves), cleaner
+  edges and a step brighter.
+- Intro: the waveform at start-up is one smooth line in a soft glow, with no steps on its bends, and a round head.
+
 ## 1.0.0-beta4 (beta)
 
 Cleaner shapes on the screen.
