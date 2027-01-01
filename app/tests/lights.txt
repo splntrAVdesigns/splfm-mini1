@@ -1,0 +1,139 @@
+# The FM-1's button lights: the button for the page on screen is lit. HOME the Play view; EDIT OSC (and VOICE, SUB);
+# SEL FM; ENV, LFO, FX their pages (MOD ENV; LFO 2, the MATRIX; FILTER, SPACE); GLO its three (ARP, BANKS); SEQ.
+# SAVE is lit only while saving a patch (held, then the save screen) and blinks twice once it is saved.
+# lit_btns: bit k is plat.h's B_*: FX 1, SEL 2, ENV 4, LFO 8, EDIT 16, GLO 32, HOME 64, SAVE 128, SEQ 512.
+# Run by tests/run_tests.sh:
+#   app/build/host/splfm-mini1_host app/tests/lights.txt app/build/scenarios
+wait 4000
+expect page 0
+expect lit_btns 64
+# the settings changed (the Play view's palette): SAVE stays dark
+turn ALGO 1
+wait 30
+expect dirty 1
+expect lit_btns 64
+tap EDIT
+wait 30
+expect page 1
+expect lit_btns 16
+tap EDIT
+wait 30
+expect page 6
+expect lit_btns 16
+tap SEL
+wait 30
+expect page 2
+expect lit_btns 2
+tap ENV
+wait 30
+expect page 3
+expect lit_btns 4
+tap ENV
+wait 30
+expect page 9
+expect lit_btns 4
+tap LFO
+wait 30
+expect page 4
+expect lit_btns 8
+tap LFO
+wait 30
+expect page 11
+expect lit_btns 8
+tap LFO
+wait 30
+expect page 10
+expect lit_btns 8
+tap FX
+wait 30
+expect page 5
+expect lit_btns 1
+tap FX
+wait 30
+expect page 8
+expect lit_btns 1
+tap FX
+wait 30
+expect page 12
+expect lit_btns 1
+tap FX
+wait 30
+expect page 0
+expect lit_btns 64
+tap GLO
+wait 30
+expect page 13
+expect lit_btns 32
+tap GLO
+wait 30
+expect page 14
+expect lit_btns 32
+tap GLO
+wait 30
+expect page 16
+expect lit_btns 32
+tap GLO
+wait 30
+expect page 0
+expect lit_btns 64
+tap SEQ
+wait 30
+expect page 15
+expect lit_btns 512
+tap SEQ
+wait 30
+expect page 0
+expect lit_btns 64
+# HOME on the Play view: the last page again (SEQ), SEQ lit
+tap HOME
+wait 30
+expect page 15
+expect lit_btns 512
+tap EDIT
+wait 30
+expect page 1
+expect lit_btns 16
+# saving a patch: SAVE held, the save screen (SAVE lit, the page's button dark), SAVE saves: off, on, off, on
+press SAVE
+wait 300
+expect lit_btns 144
+wait 400
+expect save_mode 1
+expect lit_btns 128
+release SAVE
+wait 30
+expect lit_btns 128
+tap SAVE
+wait 30
+expect save_mode 0
+expect user1 1
+expect lit_btns 16
+wait 150
+expect lit_btns 144
+wait 150
+expect lit_btns 16
+wait 150
+expect lit_btns 144
+wait 150
+expect lit_btns 16
+wait 300
+expect lit_btns 16
+# the save screen left: nothing saved, no blink
+press SAVE
+wait 700
+release SAVE
+wait 30
+expect lit_btns 128
+tap HOME
+wait 30
+expect save_mode 0
+expect lit_btns 16
+wait 200
+expect lit_btns 16
+# a short SAVE (the settings): lit while held, no blink
+tap SAVE
+wait 30
+expect dirty 0
+expect lit_btns 16
+wait 200
+expect lit_btns 16
