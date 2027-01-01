@@ -2,11 +2,18 @@
 
 ## Unreleased
 
-- SAVE: a press saves the settings again every time. In 1.0.0-beta1 about half of presses opened the save screen
-  instead, as if SAVE had been held.
 - Screen mirroring: a viewer on a computer, phone or tablet (FM-1 Big Screen, or fm1-base's web/mirror) can show the
   FM-1's screen large over USB, and play its panel. Nothing runs until a viewer asks. While one watches, the knobs and
   MIDI in can respond a little later on the moving pages; the sound, the sequencer and MIDI clock out keep time.
+
+## 1.0.0-beta2 (beta)
+
+Fixes for 1.0.0-beta1 testers.
+
+**Package:** `splfm-mini1-1.0.0-beta2.fwsc`, identity `FM-1_2577010000`, the same as 1.0.0-beta1.
+
+- SAVE: a press saves the settings again every time. In 1.0.0-beta1 about half of presses opened the save screen
+  instead, as if SAVE had been held.
 - Memory: the RAM is laid out as one budget (`ram_layout = "packed"`), which frees the slack of the old fixed regions
   for later features.
 
