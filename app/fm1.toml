@@ -13,6 +13,8 @@ ble_central = true             # and the FM-1 connects to Bluetooth MIDI devices
 companion = true               # the companion services: saved settings (later presets) as files for a page
 midi_stamp = true              # MIDI in stamped where it lands (USB, TRS): MIDI clock IN placed to the sample
 ble_midi_time = true           # Bluetooth MIDI in by the sender's time (its BLE-MIDI stamps): the same for a clock over Bluetooth
+mirror = true                  # the screen and panel mirrored over USB for a viewer on a computer (fm1-base web/mirror,
+                               # FM-1 Big Screen): nothing runs until a viewer asks; app_redraw (app.c) fills what it drops
 ram_layout = "packed"          # RAM code, data and pool in one SRAM budget (base/device/app_packed.ld, 8 KiB kept spare):
                                # the fixed regions' slack is free room for the pool
 # the site (base/tools/make_site.py)
